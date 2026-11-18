@@ -42,6 +42,7 @@ function App() {
   const [trash,          setTrash]          = useState([]);    // recycle bin items
   const [showTrash,      setShowTrash]      = useState(false);
   const [showBackup,     setShowBackup]     = useState(false);
+  const [showExcelEdit,  setShowExcelEdit]  = useState(false);
   const [busyMsg,        setBusyMsg]        = useState('');
   const [undoStack,      setUndoStack]      = useState([]); // last 5 reversible actions
   const [showUndo,       setShowUndo]       = useState(null); // {msg, fn}
@@ -394,6 +395,18 @@ function App() {
     if(sels.some(s=>s.mid===sel?.mid)) setSel(null);
     logAction('מחיקה מרובה',{count:specs.length});
   };
+  // Apply a bulk Excel update (already previewed in ExcelEditModal) + undo support
+  const applyExcel = res => {
+    if(!res||!res.ok) return;
+    res.changedMids.forEach(id=>changedMids.current.add(id));
+    const prev=res.oldModels;
+    setData(res.newData);
+    logAction('עדכון מ-Excel',{count:res.stats.updatedCells,parts:res.stats.newParts});
+    pushUndo(`ביטול עדכון Excel (${res.stats.updatedCells} תאים, ${res.stats.newParts} חלקים חדשים)`,()=>{
+      Object.keys(prev).forEach(id=>changedMids.current.add(id));
+      mut(d=>eeRestoreModels(d,prev));
+    });
+  };
   // Restore from a full ZIP backup (menu → שחזור מגיבוי ZIP)
   const impZip = async e => {
     const f=e.target.files[0]; e.target.value=''; if(!f) return;
@@ -572,6 +585,7 @@ function App() {
                     <input type="file" accept=".json" onChange={e=>{impFile(e);setMenuOpen(false);}} style={{display:'none'}}/>
                   </label>
                   <div className="menu-divider"/>
+                  <button className="menu-item" onClick={()=>{setShowExcelEdit(true);setMenuOpen(false);}}><span className="ic">📝</span>עריכה מסיבית באקסל</button>
                   <button className="menu-item" onClick={()=>{setShowBackup(true);setMenuOpen(false);}}><span className="ic">🗜️</span>גיבוי מלא (ZIP + תמונות)</button>
                   <label className="menu-item" style={{cursor:'pointer'}}>
                     <span className="ic">📦</span>שחזור מגיבוי ZIP
@@ -580,7 +594,7 @@ function App() {
                 </>}
 
                 <div className="menu-divider"/>
-                <button className="menu-item danger" onClick={()=>{setLoginRole(null);setSel(null);setSidebar(false);setMenuOpen(false);setEditMode(false);setShowTrash(false);}}><span className="ic">⬤</span>יציאה מהמערכת</button>
+                <button className="menu-item danger" onClick={()=>{setLoginRole(null);setSel(null);setSidebar(false);setMenuOpen(false);setEditMode(false);setShowTrash(false);setShowExcelEdit(false);}}><span className="ic">⬤</span>יציאה מהמערכת</button>
               </div>
             </>}
           </div>
@@ -838,6 +852,7 @@ function App() {
       {showBulkDel &&<BulkDeleteModal data={data} onDelete={bulkDeleteModels} onClose={()=>setShowBulkDel(false)}/>}
       {showTrash&&admin&&<TrashModal items={trash} onRestore={restoreFromTrash} onPurge={purgeTrashEntry} onEmpty={emptyTrash} onClose={()=>setShowTrash(false)}/>}
       {showBackup&&admin&&<FullBackupModal data={data} onClose={()=>setShowBackup(false)}/>}
+      {showExcelEdit&&admin&&<ExcelEditModal data={data} onApply={applyExcel} onClose={()=>setShowExcelEdit(false)}/>}
       {busyMsg&&(
         <div style={{position:'fixed',inset:0,background:'rgba(15,23,42,.6)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',direction:'rtl'}}>
           <div style={{background:'var(--card)',color:'var(--text)',borderRadius:16,padding:'26px 34px',textAlign:'center',boxShadow:'0 20px 60px rgba(0,0,0,.35)'}}>
