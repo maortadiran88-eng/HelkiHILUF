@@ -164,7 +164,7 @@ function BulkDeleteModal({data,onDelete,onClose}){
   const toggle=k=>setSel(p=>{const n=new Set(p);n.has(k)?n.delete(k):n.add(k);return n;});
   return(
     <Modal onClose={onClose} wide title="🗑 מחיקה מרובה">
-      <div style={{background:'var(--red-bg)',borderRadius:8,padding:'10px 14px',marginBottom:12,fontSize:12,color:'var(--red)',fontWeight:'bold'}}>⚠ המחיקה לצמיתות — לא ניתנת לביטול!</div>
+      <div style={{background:'var(--orange-bg)',borderRadius:8,padding:'10px 14px',marginBottom:12,fontSize:12,color:'var(--orange)',fontWeight:'bold'}}>🗑️ הדגמים יועברו לסל המיחזור (בסרגל הצד) וניתן יהיה לשחזר אותם משם.</div>
       <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="🔍 חפש..." style={{flex:1,minWidth:100,...INS,padding:'7px 12px'}}/>
         <button onClick={()=>setSel(new Set(filtered.map(x=>key(x.bid,x.cid,x.mid))))} style={sB('var(--sub)')}>בחר הכל</button>
@@ -182,7 +182,7 @@ function BulkDeleteModal({data,onDelete,onClose}){
           </div>
         );})}
       </div>
-      {sel.size>0&&<div style={{background:'var(--red-bg)',borderRadius:8,padding:'8px 14px',marginBottom:10,fontSize:13,color:'var(--red)',fontWeight:'bold'}}>🗑 {sel.size} דגמים יימחקו לצמיתות</div>}
+      {sel.size>0&&<div style={{background:'var(--red-bg)',borderRadius:8,padding:'8px 14px',marginBottom:10,fontSize:13,color:'var(--red)',fontWeight:'bold'}}>🗑 {sel.size} דגמים יועברו לסל המיחזור</div>}
       <div style={{display:'flex',gap:8}}>
         <button onClick={()=>{if(!sel.size){alert('לא נבחרו דגמים');return;}const sels=[...sel].map(k=>{const[bid,cid,mid]=k.split('§');return{bid,cid,mid};});onDelete(sels);onClose();}} style={{flex:1,...BPr(sel.size?'var(--red)':'#9aa5b1')}}>🗑 מחק{sel.size>0?` (${sel.size})`:''}</button>
         <button onClick={onClose} style={{flex:1,...BST}}>ביטול</button>

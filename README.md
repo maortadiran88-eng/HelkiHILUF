@@ -13,6 +13,8 @@
     components.js     ← LoginScreen, HomeScreen, SidebarBrand, CartPanel, NotificationsPanel
     modals.js         ← WaEditorModal, MoveModal, CopyPartsModal, BulkMove/Delete, XlsImport, BrandMgr, ChangePwd
     ModelView.js      ← טבלת החלקים המלאה + מצב נייד
+    backup.js         ← גיבוי מלא ZIP (נתונים + Excel + תמונות) ושחזור ממנו
+    trash.js          ← סל מיחזור (מחיקה בטוחה + שחזור)
     App.js            ← קומפוננטת הבסיס, state, ניתוב, Firebase auto-save
 ```
 
@@ -36,3 +38,11 @@
 
 הפרויקט כבר מוגדר לחשבון Firebase של תדיראן.
 לשינוי — ערוך את בלוק `firebase.initializeApp(...)` בתחילת `index.html`.
+
+### סרגל צד — עריכה וסל מיחזור (מנהל)
+- **✏️ עריכה** — מציג חצים ▲▼ להזזת מותגים, קטגוריות, תתי-קטגוריות ודגמים; ✏ לשינוי שם; 🗑 להעברה לסל מיחזור.
+- **🗑️ סל מיחזור** — דגם / קטגוריה / תת-קטגוריה שנמחקו (גם במחיקה גורפת) נשמרים באוסף `trash` ב-Firestore ואפשר לשחזר אותם למקום המקורי או למחוק לצמיתות.
+
+### גיבוי מלא (ZIP)
+תפריט ⋮ → **גיבוי מלא (ZIP + תמונות)**: הקובץ כולל `backup-data.json` (כל הקטלוג), `parts-list.xlsx` ו-`images/` (תמונות לפי מותג / קטגוריה / דגם).
+שחזור: תפריט ⋮ → **שחזור מגיבוי ZIP** (בוחרים את קובץ ה-ZIP כמו שהוא, בלי לחלץ).

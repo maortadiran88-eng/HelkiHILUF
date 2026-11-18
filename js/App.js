@@ -38,6 +38,11 @@ function App() {
   const [showBroadcast,  setShowBroadcast]  = useState(false);
   const [showUsersMgr,   setShowUsersMgr]   = useState(false);
   const [showTipsEdit,   setShowTipsEdit]   = useState(false);
+  const [editMode,       setEditMode]       = useState(false); // sidebar edit mode (admin)
+  const [trash,          setTrash]          = useState([]);    // recycle bin items
+  const [showTrash,      setShowTrash]      = useState(false);
+  const [showBackup,     setShowBackup]     = useState(false);
+  const [busyMsg,        setBusyMsg]        = useState('');
   const [undoStack,      setUndoStack]      = useState([]); // last 5 reversible actions
   const [showUndo,       setShowUndo]       = useState(null); // {msg, fn}
   const [compareList,    setCompareList]    = useState([]); // [{bid,cid,mid}]
@@ -84,6 +89,7 @@ function App() {
       fbGetTechRequests().then(setTechRequests);
       fbGetAlerts().then(setAlerts);
     }
+    if (admin) fbGetTrash().then(setTrash);
   }, [loginRole]);
 
   // Single-flight autosave: only ONE fbSave may be in flight at a time. If the
@@ -259,38 +265,148 @@ function App() {
     logAction('העברה מרובה',{count:sels.length});
   };
 
-  const bulkDeleteModels = async sels => {
-    if(!confirm(`למחוק ${sels.length} דגמים לצמיתות?`))return;
-    fbSaveSnapshot(data, loginLabel||loginRole, `לפני מחיקת ${sels.length} דגמים`);
+  // ── Sidebar edit mode: move up/down + rename ──
+  const swapAt = (arr,i,dir) => { const j=i+dir; if(i<0||j<0||j>=arr.length) return arr; const n=[...arr]; [n[i],n[j]]=[n[j],n[i]]; return n; };
+  const moveBrand = (bid,dir) => mut(d=>({...d,brands:swapAt(d.brands,d.brands.findIndex(b=>b.id===bid),dir)}));
+  const moveCat = (bid,cid,dir) => mut(d=>({...d,brands:d.brands.map(b=>b.id!==bid?b:{...b,categories:swapAt(b.categories,b.categories.findIndex(c=>c.id===cid),dir)})}));
+  const moveSub = (bid,cid,scid,dir) => mut(d=>({...d,brands:d.brands.map(b=>b.id!==bid?b:{...b,categories:b.categories.map(c=>{
+    if(c.id!==cid) return c;
+    const subs=c.subCategories||[];
+    return {...c,subCategories:swapAt(subs,subs.findIndex(s=>s.id===scid),dir)};
+  })})}));
+  const moveModelPos = (bid,cid,scid,mid,dir) => mut(d=>({...d,brands:d.brands.map(b=>b.id!==bid?b:{...b,categories:b.categories.map(c=>{
+    if(c.id!==cid) return c;
+    if(scid) return {...c,subCategories:(c.subCategories||[]).map(sc=>sc.id!==scid?sc:{...sc,models:swapAt(sc.models,sc.models.findIndex(m=>m.id===mid),dir)})};
+    return {...c,models:swapAt(c.models,c.models.findIndex(m=>m.id===mid),dir)};
+  })})}));
+  const renameBrand = bid => {
+    const b=data.brands.find(x=>x.id===bid); if(!b) return;
+    const n=prompt('שם חדש למותג:',b.name);
+    if(n&&n.trim()&&n.trim()!==b.name) mut(d=>({...d,brands:d.brands.map(x=>x.id!==bid?x:{...x,name:n.trim()})}));
+  };
+  const renameModelSidebar = (bid,cid,scid,mid,name) => {
+    changedMids.current.add(mid);
+    mut(d=>({...d,brands:d.brands.map(b=>b.id!==bid?b:{...b,categories:b.categories.map(c=>{
+      if(c.id!==cid) return c;
+      if(scid) return {...c,subCategories:(c.subCategories||[]).map(sc=>sc.id!==scid?sc:{...sc,models:sc.models.map(m=>m.id!==mid?m:{...m,name})})};
+      return {...c,models:c.models.map(m=>m.id!==mid?m:{...m,name})};
+    })})}));
+    logAction('שינוי שם דגם',{to:name});
+  };
 
-    // Build every Firestore operation (part-doc delete + alert log) up front,
-    // then send them as chunked db.batch() writes instead of firing one
-    // un-batched request per model — that per-model loop was what exhausted
-    // the write stream on larger selections.
-    const ops = [];
-    sels.forEach(s => {
+  // ── Recycle bin (סל מיחזור) ──
+  const refreshTrash = () => fbGetTrash().then(setTrash);
+  const liveMids = () => { const s=new Set(); forEachModel(latestData.current||data,(b,c,sc,m)=>s.add(m.id)); return s; };
+  // Writes the items to the "trash" collection. Throws (and nothing is deleted) if that fails.
+  const trashItems = async specs => {
+    const entries = specs.map(s=>buildTrashEntry(s, loginLabel||loginRole));
+    const pend = [];
+    specs.forEach(s=>trashTopModels(s).forEach(m=>{ if(changedMids.current.has(m.id)) pend.push(m); }));
+    await fbWritePartsNow(pend);            // make sure unsaved edits of these models are in Firestore
+    const ids = await fbTrashAdd(entries);
+    pend.forEach(m=>changedMids.current.delete(m.id));
+    refreshTrash();
+    return entries.map((e,i)=>({...e,id:ids[i]}));
+  };
+  const restoreFromTrash = async e => {
+    try{
+      const item = await trashLoadItem(e);
+      if(e.kind==='model' && catalogHasModel(latestData.current||data, item.id)){ alert('הדגם "'+item.name+'" כבר קיים באתר.'); return false; }
+      trashTopMidsOf(e,item).forEach(id=>changedMids.current.add(id));
+      mut(d=>trashInsert(d,e,item));
+      await fbTrashRemove([e],false);
+      setTrash(p=>p.filter(x=>x.id!==e.id));
+      logAction('שחזור מסל המיחזור',{model:e.name});
+      const path=[e.brandName,e.kind==='category'?null:e.catName,e.subName].filter(Boolean).join(' › ');
+      alert('✅ "'+e.name+'" שוחזר'+(path?' אל: '+path:''));
+      return true;
+    }catch(err){ console.error(err); alert('❌ שגיאה בשחזור: '+(err.message||err)); return false; }
+  };
+  const purgeTrashEntry = async e => {
+    if(!confirm('למחוק לצמיתות את "'+e.name+'"?\nלא ניתן יהיה לשחזר אותו.')) return;
+    try{ await fbTrashRemove([e],true,liveMids()); setTrash(p=>p.filter(x=>x.id!==e.id)); }
+    catch(err){ alert('❌ שגיאה במחיקה: '+(err.message||err)); }
+  };
+  const emptyTrash = async () => {
+    if(!trash.length) return;
+    if(!confirm('לרוקן את סל המיחזור?\n'+trash.length+' פריטים יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.')) return;
+    try{ await fbTrashRemove(trash,true,liveMids()); setTrash([]); }
+    catch(err){ alert('❌ שגיאה בריקון הסל: '+(err.message||err)); }
+  };
+  const deleteModelToTrash = async (b,cid,mid,scid) => {
+    const cat=b.categories.find(c=>c.id===cid); if(!cat) return;
+    const sc=scid?(cat.subCategories||[]).find(s=>s.id===scid):null;
+    const list=(sc?sc.models:cat.models)||[];
+    const idx=list.findIndex(m=>m.id===mid); const m=list[idx]; if(!m) return;
+    if(!confirm('להעביר את הדגם "'+m.name+'" לסל המיחזור?\n(אפשר לשחזר אותו משם)')) return;
+    let saved;
+    try{ saved=await trashItems([{kind:'model',b,c:cat,sc,item:m,index:idx}]); }
+    catch(err){ alert('❌ לא הצלחתי להעביר לסל המיחזור — הדגם לא נמחק.\n'+(err.message||err)); return; }
+    logAlert('delete',`נמחק דגם: ${m.name} (${b.name}) — בסל המיחזור`);
+    mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>{
+      if(c.id!==cid) return c;
+      if(scid) return {...c,subCategories:(c.subCategories||[]).map(s=>s.id!==scid?s:{...s,models:s.models.filter(x=>x.id!==mid)})};
+      return {...c,models:c.models.filter(x=>x.id!==mid)};
+    })})}));
+    if(sel&&sel.mid===mid) setSel(null);
+    logAction('מחיקת דגם',{model:m.name,brand:b.name});
+    setShowUndo({msg:`הדגם "${m.name}" הועבר לסל המיחזור`,fn:()=>restoreFromTrash(saved[0])});
+    setTimeout(()=>setShowUndo(null),8000);
+  };
+  const deleteCategoryToTrash = async (b,cid) => {
+    const idx=b.categories.findIndex(c=>c.id===cid); const cat=b.categories[idx]; if(!cat) return;
+    const n=(cat.models||[]).length+(cat.subCategories||[]).reduce((s,x)=>s+(x.models||[]).length,0);
+    if(!confirm('להעביר את הקטגוריה "'+cat.name+'"'+(n?' ואת '+n+' הדגמים שבה':'')+' לסל המיחזור?\n(אפשר לשחזר אותה משם)')) return;
+    try{ await trashItems([{kind:'category',b,c:cat,sc:null,item:cat,index:idx}]); }
+    catch(err){ alert('❌ לא הצלחתי להעביר לסל המיחזור — הקטגוריה לא נמחקה.\n'+(err.message||err)); return; }
+    mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.filter(c=>c.id!==cid)})}));
+    if(sel&&sel.bid===b.id&&sel.cid===cid) setSel(null);
+    logAlert('delete',`נמחקה קטגוריה: ${cat.name} (${b.name}) — בסל המיחזור`);
+    logAction('מחיקת קטגוריה',{model:cat.name,brand:b.name});
+  };
+  const deleteSubToTrash = async (b,cid,scid) => {
+    const cat=b.categories.find(c=>c.id===cid); if(!cat) return;
+    const subs=cat.subCategories||[]; const idx=subs.findIndex(s=>s.id===scid); const sc=subs[idx]; if(!sc) return;
+    const n=(sc.models||[]).length;
+    if(!confirm('להעביר את תת-הקטגוריה "'+sc.name+'"'+(n?' ואת '+n+' הדגמים שבה':'')+' לסל המיחזור?\n(אפשר לשחזר אותה משם)')) return;
+    try{ await trashItems([{kind:'subcategory',b,c:cat,sc,item:sc,index:idx}]); }
+    catch(err){ alert('❌ לא הצלחתי להעביר לסל המיחזור — תת-הקטגוריה לא נמחקה.\n'+(err.message||err)); return; }
+    mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>c.id!==cid?c:{...c,subCategories:(c.subCategories||[]).filter(s=>s.id!==scid)})})}));
+    if(sel&&sel.bid===b.id&&(sc.models||[]).some(m=>m.id===sel.mid)) setSel(null);
+    logAlert('delete',`נמחקה תת-קטגוריה: ${sc.name} (${b.name}) — בסל המיחזור`);
+    logAction('מחיקת תת-קטגוריה',{model:sc.name,brand:b.name});
+  };
+  // Bulk delete (menu → מחיקה גורפת) now also goes to the recycle bin
+  const bulkDeleteModels = async sels => {
+    if(!confirm(`להעביר ${sels.length} דגמים לסל המיחזור?`)) return;
+    const specs=[];
+    sels.forEach(s=>{
       const b=data.brands.find(x=>x.id===s.bid);
       const c=b?.categories.find(x=>x.id===s.cid);
-      const m=c?.models.find(x=>x.id===s.mid);
-      ops.push({type:'delete', ref:db.collection('parts').doc(s.mid)});
-      if(m) ops.push({type:'alert', ref:db.collection('alerts').doc(), data:{
-        type:'delete', text:`נמחק דגם: ${m.name} (${b?.name||''} / ${c?.name||''})`,
-        actor:loginLabel||loginRole, ts:firebase.firestore.FieldValue.serverTimestamp()
-      }});
+      const idx=c?c.models.findIndex(m=>m.id===s.mid):-1;
+      if(idx>=0) specs.push({kind:'model',b,c,sc:null,item:c.models[idx],index:idx});
     });
-    const CHUNK = 450; // stay safely under Firestore's 500-operation batch limit
-    try {
-      for (let i=0; i<ops.length; i+=CHUNK) {
-        const batch = db.batch();
-        ops.slice(i,i+CHUNK).forEach(op => op.type==='delete' ? batch.delete(op.ref) : batch.set(op.ref, op.data));
-        await batch.commit();
-      }
-      fbGetAlerts().then(setAlerts);
-    } catch(e) { console.error('מחיקה מרובה — שגיאת כתיבה:', e); }
-
+    if(!specs.length) return;
+    try{ await trashItems(specs); }
+    catch(err){ alert('❌ לא הצלחתי להעביר לסל המיחזור — לא נמחק דבר.\n'+(err.message||err)); return; }
+    logAlert('delete',`נמחקו ${specs.length} דגמים (בסל המיחזור)`);
     mut(d=>({...d,brands:d.brands.map(b=>({...b,categories:b.categories.map(c=>({...c,models:c.models.filter(m=>!sels.some(s=>s.mid===m.id&&s.bid===b.id&&s.cid===c.id))}))}))}));
-    if(sels.some(s=>s.mid===sel?.mid))setSel(null);
-    logAction('מחיקה מרובה',{count:sels.length});
+    if(sels.some(s=>s.mid===sel?.mid)) setSel(null);
+    logAction('מחיקה מרובה',{count:specs.length});
+  };
+  // Restore from a full ZIP backup (menu → שחזור מגיבוי ZIP)
+  const impZip = async e => {
+    const f=e.target.files[0]; e.target.value=''; if(!f) return;
+    if(!confirm('שחזור מגיבוי ZIP יחליף את כל הנתונים הנוכחיים באתר (כולל התמונות) בנתוני הגיבוי.\nמומלץ קודם ליצור גיבוי של המצב הנוכחי. להמשיך?')) return;
+    setBusyMsg('טוען את הגיבוי...');
+    try{
+      const d=await readFullBackupZip(f);
+      const missing=d._missingImages||0; delete d._missingImages;
+      d.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>changedMids.current.add(m.id))));
+      setData(d); setSel(null);
+      alert('✅ הגיבוי נטען'+(missing?`\n⚠ ${missing} תמונות לא נמצאו בקובץ`:'')+'\nהנתונים והתמונות נשמרים כעת ב-Firebase — המתן עד שיופיע ✓ בראש הדף לפני רענון.');
+    }catch(err){ console.error(err); alert('❌ שגיאה בטעינת הגיבוי: '+(err.message||err)); }
+    setBusyMsg('');
   };
 
   const duplicateModel = (bid,cid,mid) => {
@@ -341,68 +457,9 @@ function App() {
   const expXLS = () => {
     if(!data)return;
     try{
-      const wb = XLSX.utils.book_new();
-
-      // Build the full ordered set of column ids/names used anywhere in the catalog.
-      // Defaults first (in their standard order, incl. the identification number "ref"),
-      // then any extra custom columns editors have added, in first-seen order.
-      const defaultOrder = ['ref','nameHe','nameEn','mfgPn','tadPn'];
-      const colNameMap = {};
-      DCOLS().forEach(c=>{colNameMap[c.id]=c.name;});
-      const extraIds = [];
-      data.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>{
-        (m.columns||[]).forEach(col=>{
-          if(!colNameMap[col.id]) colNameMap[col.id]=col.name;
-          if(!defaultOrder.includes(col.id) && !extraIds.includes(col.id)) extraIds.push(col.id);
-        });
-      })));
-      const colIds   = [...defaultOrder, ...extraIds];
-      const colNames = colIds.map(id=>colNameMap[id]||id);
-
-      const fixedHead = ['שם דגם','שמות נרדפים','הערות דגם','מספר שרטוטים/תמונות'];
-      const allHeader = ['מותג','קטגוריה', ...fixedHead, ...colNames, 'נפוץ','סטטוס'];
-      const allRows = [allHeader];
-
-      // One sheet per BRAND
-      data.brands.forEach(b => {
-        const brandHeader = ['קטגוריה', ...fixedHead, ...colNames, 'נפוץ','סטטוס'];
-        const brandRows = [brandHeader];
-        let brandHasParts = false;
-
-        b.categories.forEach(cat => {
-          cat.models.forEach(m => {
-            if(!m.parts.length) return;
-            brandHasParts = true;
-
-            const modelInfo = [m.name, (m.synonyms||[]).join(' | '), m.notes||'', (m.images||[]).length||0];
-
-            m.parts.forEach(p => {
-              const vals = colIds.map(id=>p.values[id]||'');
-              brandRows.push([cat.name, ...modelInfo, ...vals, p.pinned?'נפוץ':'', p.discontinued ? 'הופסק לייצור' : '']);
-              allRows.push([b.name, cat.name, ...modelInfo, ...vals, p.pinned?'נפוץ':'', p.discontinued?'הופסק לייצור':'']);
-            });
-          });
-        });
-
-        if(!brandHasParts) return; // skip brand with no parts
-
-        const ws = XLSX.utils.aoa_to_sheet(brandRows);
-        ws['!cols'] = brandHeader.map(()=>({wch:18}));
-
-        const sheetName = b.name.replace(/[\/:*?\[\]]/g,'').slice(0,31);
-        try { XLSX.utils.book_append_sheet(wb, ws, sheetName); }
-        catch  { XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0,25)+gid().slice(0,5)); }
-      });
-
-      // Final sheet — all data
-      const wsAll = XLSX.utils.aoa_to_sheet(allRows);
-      wsAll['!cols'] = allHeader.map(()=>({wch:18}));
-      XLSX.utils.book_append_sheet(wb, wsAll, 'כל הנתונים');
-
-      XLSX.writeFile(wb, `ac-catalog-${new Date().toISOString().slice(0,10)}.xlsx`);
+      XLSX.writeFile(buildCatalogWorkbook(data), `ac-catalog-${new Date().toISOString().slice(0,10)}.xlsx`);
     } catch(err) { alert('שגיאה בייצוא Excel: '+err.message); console.error(err); }
   };
-
   const expJSON = () => {
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -514,10 +571,16 @@ function App() {
                     <span className="ic">📂</span>ייבוא גיבוי (JSON)
                     <input type="file" accept=".json" onChange={e=>{impFile(e);setMenuOpen(false);}} style={{display:'none'}}/>
                   </label>
+                  <div className="menu-divider"/>
+                  <button className="menu-item" onClick={()=>{setShowBackup(true);setMenuOpen(false);}}><span className="ic">🗜️</span>גיבוי מלא (ZIP + תמונות)</button>
+                  <label className="menu-item" style={{cursor:'pointer'}}>
+                    <span className="ic">📦</span>שחזור מגיבוי ZIP
+                    <input type="file" accept=".zip,application/zip" onChange={e=>{impZip(e);setMenuOpen(false);}} style={{display:'none'}}/>
+                  </label>
                 </>}
 
                 <div className="menu-divider"/>
-                <button className="menu-item danger" onClick={()=>{setLoginRole(null);setSel(null);setSidebar(false);setMenuOpen(false);}}><span className="ic">⬤</span>יציאה מהמערכת</button>
+                <button className="menu-item danger" onClick={()=>{setLoginRole(null);setSel(null);setSidebar(false);setMenuOpen(false);setEditMode(false);setShowTrash(false);}}><span className="ic">⬤</span>יציאה מהמערכת</button>
               </div>
             </>}
           </div>
@@ -568,8 +631,19 @@ function App() {
       <div style={{display:'flex',flex:1,overflow:'hidden',height:'calc(100vh - 56px)'}}>
 
         {/* SIDEBAR */}
-        <aside style={{width:sidebar?265:0,flexShrink:0,overflow:'hidden',transition:'width .25s',background:'var(--glass-bg)',backdropFilter:'blur(16px) saturate(160%)',WebkitBackdropFilter:'blur(16px) saturate(160%)',borderLeft:'1px solid var(--border)'}}>
-          <div style={{width:265,overflowY:'auto',height:'100%',display:'flex',flexDirection:'column'}}>
+        <aside style={{width:sidebar?(editMode&&admin?320:280):0,flexShrink:0,overflow:'hidden',transition:'width .25s',background:'var(--glass-bg)',backdropFilter:'blur(16px) saturate(160%)',WebkitBackdropFilter:'blur(16px) saturate(160%)',borderLeft:'1px solid var(--border)'}}>
+          <div style={{width:(editMode&&admin?320:280),overflowY:'auto',height:'100%',display:'flex',flexDirection:'column'}}>
+            {admin&&(
+              <div style={{padding:'8px 10px',borderBottom:'1px solid var(--border)',flexShrink:0,background:editMode?'var(--orange-bg)':'transparent',display:'flex',flexDirection:'column',gap:6}}>
+                <div style={{display:'flex',gap:6}}>
+                  <button type="button" onClick={()=>setEditMode(v=>!v)} className={'btn btn-sm '+(editMode?'btn-primary':'btn-secondary')} style={{flex:1,padding:'7px 6px'}}>{editMode?'✓ סיום עריכה':'✏️ עריכה'}</button>
+                  <button type="button" onClick={()=>{setShowTrash(true);refreshTrash();}} className="btn btn-sm btn-secondary" style={{flex:1,padding:'7px 6px'}}>
+                    🗑️ סל מיחזור{trash.length>0&&<span className="badge" style={{background:'var(--red)',color:'#fff',padding:'1px 7px'}}>{trash.length}</span>}
+                  </button>
+                </div>
+                {editMode&&<div style={{fontSize:11,color:'var(--orange)',lineHeight:1.5,fontWeight:600}}>מצב עריכה: ▲▼ הזזה · ✏ שינוי שם · 🗑 העברה לסל מיחזור</div>}
+              </div>
+            )}
             <div style={{padding:'8px 10px',borderBottom:'1px solid var(--border)',flexShrink:0}}>
               <div style={{position:'relative'}}>
                 <input value={sidebarFilter} onChange={e=>setSidebarFilter(e.target.value)}
@@ -594,38 +668,18 @@ function App() {
                     setShowCompare(true);
                   }}
                   onAddModel={(cid,name,scid)=>handleAddModel(b,cid,name,scid)}
-                  onDelModel={async(cid,mid,scid)=>{
-                    if(!confirm('למחוק?'))return;
-                    const catObj=b.categories.find(c=>c.id===cid);
-                    const sourceModels=scid?(catObj?.subCategories||[]).find(sc=>sc.id===scid)?.models:catObj?.models;
-                    const m=sourceModels&&sourceModels.find(m=>m.id===mid);
-                    const savedModel=m?JSON.parse(JSON.stringify(m)):null;
-                    fbSaveSnapshot(data,loginLabel||loginRole,'לפני מחיקת דגם');
-                    if(m) logAlert('delete',`נמחק דגם: ${m.name} (${b.name})`);
-                    try{await db.collection('parts').doc(mid).delete();}catch{}
-                    mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>{
-                      if(c.id!==cid)return c;
-                      if(scid)return{...c,subCategories:(c.subCategories||[]).map(sc=>sc.id!==scid?sc:{...sc,models:sc.models.filter(m=>m.id!==mid)})};
-                      return{...c,models:c.models.filter(m=>m.id!==mid)};
-                    })})}));
-                    if(sel&&sel.mid===mid)setSel(null);
-                    if(savedModel){
-                      changedMids.current.add(savedModel.id);
-                      pushUndo(`ביטול מחיקת דגם: ${savedModel.name}`,()=>{
-                        mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>{
-                          if(c.id!==cid)return c;
-                          if(scid)return{...c,subCategories:(c.subCategories||[]).map(sc=>sc.id!==scid?sc:{...sc,models:[...sc.models,savedModel]})};
-                          return{...c,models:[...c.models,savedModel]};
-                        })})}));
-                      });
-                    }
-                  }}
+                  onDelModel={(cid,mid,scid)=>deleteModelToTrash(b,cid,mid,scid)}
                   onAddCat={name=>mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:[...bb.categories,{id:gid(),name,models:[],subCategories:[]}]})}))}
                   onEditCat={(cid,name)=>mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>c.id!==cid?c:{...c,name})})}))}
-                  onDelCat={cid=>{if(!confirm('למחוק?'))return;mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.filter(c=>c.id!==cid)})}));}}
+                  onDelCat={cid=>deleteCategoryToTrash(b,cid)}
                   onAddSubCat={(cid,name)=>mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>c.id!==cid?c:{...c,subCategories:[...(c.subCategories||[]),{id:gid(),name,models:[]}]})})}))}
                   onEditSubCat={(cid,scid,name)=>mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>c.id!==cid?c:{...c,subCategories:(c.subCategories||[]).map(sc=>sc.id!==scid?sc:{...sc,name})})})}))}
-                  onDelSubCat={(cid,scid)=>{if(!confirm('למחוק תת-קטגוריה?'))return;mut(d=>({...d,brands:d.brands.map(bb=>bb.id!==b.id?bb:{...bb,categories:bb.categories.map(c=>c.id!==cid?c:{...c,subCategories:(c.subCategories||[]).filter(sc=>sc.id!==scid)})})}));}}
+                  onDelSubCat={(cid,scid)=>deleteSubToTrash(b,cid,scid)}
+                  editMode={editMode} brandIndex={data.brands.findIndex(x=>x.id===b.id)} brandCount={data.brands.length}
+                  onMoveBrand={dir=>moveBrand(b.id,dir)} onRenameBrand={()=>renameBrand(b.id)}
+                  onMoveCat={(cid,dir)=>moveCat(b.id,cid,dir)} onMoveSub={(cid,scid,dir)=>moveSub(b.id,cid,scid,dir)}
+                  onMoveModel={(cid,scid,mid,dir)=>moveModelPos(b.id,cid,scid,mid,dir)}
+                  onRenameModel={(cid,scid,mid,name)=>renameModelSidebar(b.id,cid,scid,mid,name)}
                 />
               ))}
             </div>
@@ -782,6 +836,16 @@ function App() {
       {showXls  &&<XlsImportModal data={data} onImport={importFromXls} onClose={()=>setShowXls(false)}/>}
       {showBulkMove&&<BulkMoveModal data={data} onMove={bulkMoveModels} onClose={()=>setShowBulkMove(false)}/>}
       {showBulkDel &&<BulkDeleteModal data={data} onDelete={bulkDeleteModels} onClose={()=>setShowBulkDel(false)}/>}
+      {showTrash&&admin&&<TrashModal items={trash} onRestore={restoreFromTrash} onPurge={purgeTrashEntry} onEmpty={emptyTrash} onClose={()=>setShowTrash(false)}/>}
+      {showBackup&&admin&&<FullBackupModal data={data} onClose={()=>setShowBackup(false)}/>}
+      {busyMsg&&(
+        <div style={{position:'fixed',inset:0,background:'rgba(15,23,42,.6)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',direction:'rtl'}}>
+          <div style={{background:'var(--card)',color:'var(--text)',borderRadius:16,padding:'26px 34px',textAlign:'center',boxShadow:'0 20px 60px rgba(0,0,0,.35)'}}>
+            <div style={{width:34,height:34,margin:'0 auto 14px',border:'3px solid var(--border2)',borderTop:'3px solid var(--cyan)',borderRadius:'50%',animation:'spin .8s linear infinite'}}/>
+            <div style={{fontWeight:700}}>{busyMsg}</div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

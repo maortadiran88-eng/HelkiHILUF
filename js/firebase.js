@@ -52,15 +52,18 @@ async function fbSave(data, mids) {
     err.nonRetryable = true; throw err;
   }
   await db.collection('catalog').doc('meta').set({d:meta});
-  const batch = db.batch();
-  const tooBig = []; let n = 0;
-  data.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>{
-    if(!mids.has(m.id))return;
+  // Several smaller batches (max ~400 docs / ~8MB each) so a big restore doesn't exceed Firestore's request limits
+  const jobs = [];
+  data.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>{ if(mids.has(m.id)) jobs.push(m); })));
+  let batch = db.batch(), batchBytes = 0, n = 0;
+  const tooBig = [];
+  for (const m of jobs) {
     const payload = {parts:m.parts||[],images:m.images||[],columns:m.columns||DCOLS(),synonyms:m.synonyms||[],notes:m.notes||''};
     const bytes = fsBytes(payload);
-    if (bytes > FS_DOC_LIMIT) { tooBig.push(m.name+' ('+Math.round(bytes/1024)+'KB)'); return; }
-    batch.set(db.collection('parts').doc(m.id), payload); n++;
-  })));
+    if (bytes > FS_DOC_LIMIT) { tooBig.push(m.name+' ('+Math.round(bytes/1024)+'KB)'); continue; }
+    if (n > 0 && (n >= 400 || batchBytes + bytes > 8000000)) { await batch.commit(); batch = db.batch(); batchBytes = 0; n = 0; }
+    batch.set(db.collection('parts').doc(m.id), payload); batchBytes += bytes; n++;
+  }
   if (n) await batch.commit();
   if (tooBig.length) {
     const err = new Error('הדגמים הבאים גדולים מדי לשמירה (מעל ~1MB למסמך, לרוב בגלל תמונות/שרטוטים): '+tooBig.join(', ')+'. שאר השינויים נשמרו. הקטן או הסר תמונות מהדגמים האלה.');

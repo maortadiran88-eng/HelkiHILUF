@@ -249,13 +249,28 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
 }
 
 // ══════════ SIDEBAR BRAND ══════════
-function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav,onNav,onAddModel,onDelModel,onAddCat,onEditCat,onDelCat,onAddSubCat,onEditSubCat,onDelSubCat,sidebarFilter,compareList,onToggleCompare}){
+// ▲ ▼ buttons used by the sidebar "עריכה" mode (move up / move down)
+function ArrowBtns({onUp,onDown,disUp,disDown,light}){
+  const st=dis=>({width:24,height:24,border:'none',borderRadius:6,cursor:dis?'default':'pointer',fontSize:11,lineHeight:1,padding:0,flexShrink:0,
+    background:light?'rgba(255,255,255,.25)':'var(--card2)',
+    color:dis?(light?'rgba(255,255,255,.4)':'var(--border2)'):(light?'#fff':'var(--text)')});
+  return(
+    <div style={{display:'flex',gap:2,flexShrink:0,margin:'0 4px'}} onClick={e=>e.stopPropagation()}>
+      <button type="button" title="הזז למעלה" disabled={disUp} onClick={e=>{e.stopPropagation();onUp();}} style={st(disUp)}>▲</button>
+      <button type="button" title="הזז למטה" disabled={disDown} onClick={e=>{e.stopPropagation();onDown();}} style={st(disDown)}>▼</button>
+    </div>
+  );
+}
+function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav,onNav,onAddModel,onDelModel,onAddCat,onEditCat,onDelCat,onAddSubCat,onEditSubCat,onDelSubCat,sidebarFilter:sidebarFilterProp,compareList,onToggleCompare,
+  editMode,brandIndex,brandCount,onMoveBrand,onRenameBrand,onMoveCat,onMoveSub,onMoveModel,onRenameModel}){
+  const edit=!!(editMode&&admin);
+  const sidebarFilter=edit?'':sidebarFilterProp; // in edit mode the full lists are shown so the arrows always move real neighbours
   const[open,setOpen]=useState(false);const[openCats,setOpenCats]=useState({});const[openSubs,setOpenSubs]=useState({});
   const[addingMod,setAddingMod]=useState(null);const[newModName,setNewModName]=useState('');
   const[editCat,setEditCat]=useState(null);const[addingCat,setAddingCat]=useState(false);const[newCatName,setNewCatName]=useState('');
   const[addingSub,setAddingSub]=useState(null);const[newSubName,setNewSubName]=useState('');const[editSub,setEditSub]=useState(null);
+  const[editModel,setEditModel]=useState(null);
   const modRef=useRef();
-
   useEffect(()=>{if(sel?.bid===brand.id){setOpen(true);setOpenCats(p=>({...p,[sel.cid]:true}));if(sel.scid)setOpenSubs(p=>({...p,[sel.scid]:true}));}},[sel?.bid,sel?.cid,sel?.scid]);
   useEffect(()=>{
     if(!sidebarFilter)return;
@@ -272,7 +287,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
       });
     }
   },[sidebarFilter]);
-
+  useEffect(()=>{ if(!edit){setEditCat(null);setEditSub(null);setEditModel(null);setAddingSub(null);} },[edit]);
   const toggleCat=id=>setOpenCats(p=>({...p,[id]:!p[id]}));
   const toggleSub=id=>setOpenSubs(p=>({...p,[id]:!p[id]}));
   const allModelNames=brand.categories.flatMap(c=>[...c.models.map(m=>m.name),...(c.subCategories||[]).flatMap(sc=>sc.models.map(m=>m.name))]);
@@ -280,7 +295,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
   const suggestions=newModName.trim().length>=1?allModelNames.filter(n=>n.toLowerCase().includes(newModName.toLowerCase())&&n.toLowerCase()!==newModName.toLowerCase()):[];
   const doAddMod=(cid,scid)=>{const n=newModName.trim();if(!n)return;onAddModel(cid,n,scid);setNewModName('');setAddingMod(null);};
   const startAdd=(cid,scid)=>{setAddingMod(scid?cid+'__'+scid:cid);setNewModName('');setTimeout(()=>modRef.current?.focus(),50);};
-
+  const miniBtn=(color)=>({background:'none',border:'none',color,cursor:'pointer',fontSize:13,padding:'2px 5px',flexShrink:0});
   const renderAddBox=(cid,scid)=>{
     const key=scid?cid+'__'+scid:cid;
     if(addingMod!==key)return null;
@@ -297,7 +312,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
         </div>
         {isDuplicate&&<div style={{fontSize:11,color:'#e53935',fontWeight:'bold'}}>⚠️ דגם בשם זה כבר קיים!</div>}
         {suggestions.length>0&&!isDuplicate&&(
-          <div style={{background:'#fff',border:'1px solid var(--border)',borderRadius:6,overflow:'hidden',maxHeight:120,overflowY:'auto'}}>
+          <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:6,overflow:'hidden',maxHeight:120,overflowY:'auto'}}>
             {suggestions.slice(0,5).map(s=>(
               <div key={s} onClick={()=>setNewModName(s)} style={{padding:'5px 10px',cursor:'pointer',fontSize:12,color:'var(--text)',borderBottom:'1px solid var(--border)'}}
                 onMouseEnter={e=>e.currentTarget.style.background='var(--row2)'} onMouseLeave={e=>e.currentTarget.style.background=''}>🔍 {s}</div>
@@ -307,41 +322,62 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
       </div>
     );
   };
-
   const renderModelRow=(m,cid,scid)=>{
-    const inCompare=compareList&&compareList.some(x=>x.mid===m.id);
+    const inCompare=compareList&&compareList.some(x=>x.id===m.id||x.mid===m.id);
+    const cObj=brand.categories.find(c=>c.id===cid);
+    const fullList=scid?(((cObj?.subCategories||[]).find(s=>s.id===scid))?.models||[]):(cObj?.models||[]);
+    const mi=fullList.findIndex(x=>x.id===m.id);
+    const renaming=edit&&editModel?.id===m.id;
+    const saveName=()=>{const n=editModel.name.trim();if(n&&n!==m.name)onRenameModel(cid,scid,m.id,n);setEditModel(null);};
     return(
       <div key={m.id} style={{display:'flex',alignItems:'center',borderBottom:'1px solid var(--border)'}}>
-        <div onClick={()=>onNav(brand.id,cid,m.id,scid)}
-          style={{flex:1,padding:'8px 10px 8px 26px',cursor:'pointer',fontSize:13,color:sel?.mid===m.id?brand.color:'var(--text)',fontWeight:sel?.mid===m.id?'bold':'normal',background:sel?.mid===m.id?brand.light+'88':'transparent',borderRight:sel?.mid===m.id?`3px solid ${brand.color}`:'3px solid transparent',opacity:m.hidden?0.6:1}}>
-          {m.hidden && <span title="מוסתר מצופים" style={{fontSize:11,marginLeft:4}}>🙈</span>}
-          {m.name}
-          {m.synonyms?.length>0&&<div style={{fontSize:10,color:'var(--sub)',marginTop:2}}>{m.synonyms.join(' | ')}</div>}
-          {sidebarFilter&&(m.synonyms||[]).some(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase()))&&!(m.name.toLowerCase().includes(sidebarFilter.toLowerCase()))&&(
-            <div style={{fontSize:10,color:'#7b1fa2',marginTop:2,fontWeight:'bold'}}>≡ {(m.synonyms||[]).filter(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase())).join(', ')}</div>
-          )}
-        </div>
-        {onToggleCompare&&(
-          <button onClick={()=>onToggleCompare(brand.id,cid,m.id)} title={inCompare?'הסר מהשוואה':'הוסף להשוואה'}
-            style={{background:'none',border:'none',fontSize:14,cursor:'pointer',padding:'0 3px',color:inCompare?'#e65100':'var(--sub)',fontWeight:'bold'}}>
-            {inCompare?'⊖':'⊕'}
-          </button>
-        )}
-        <button onClick={()=>onToggleFav(m.id)} style={{background:'none',border:'none',fontSize:13,cursor:'pointer',padding:'0 4px'}}>{favorites.has(m.id)?'⭐':'☆'}</button>
-        {admin&&<button onClick={()=>onDelModel(cid,m.id,scid)} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:13,padding:'0 8px'}}>🗑</button>}
+        {renaming
+          ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px 4px 4px'}}>
+             <input value={editModel.name} autoFocus onChange={e=>setEditModel({id:m.id,name:e.target.value})}
+               onKeyDown={e=>{if(e.key==='Enter')saveName();if(e.key==='Escape')setEditModel(null);}}
+               style={{flex:1,minWidth:0,border:'1px solid var(--border)',borderRadius:4,padding:'4px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
+             <button onClick={saveName} style={{background:brand.color,color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
+             <button onClick={()=>setEditModel(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
+           </div>
+          :<div onClick={()=>onNav(brand.id,cid,m.id,scid)}
+            style={{flex:1,minWidth:0,padding:'8px 10px 8px 26px',cursor:'pointer',fontSize:13,color:sel?.mid===m.id?brand.color:'var(--text)',fontWeight:sel?.mid===m.id?'bold':'normal',background:sel?.mid===m.id?brand.light+'88':'transparent',borderRight:sel?.mid===m.id?`3px solid ${brand.color}`:'3px solid transparent',opacity:m.hidden?0.6:1}}>
+            {m.hidden && <span title="מוסתר מצופים" style={{fontSize:11,marginLeft:4}}>🙈</span>}
+            {m.name}
+            {m.synonyms?.length>0&&<div style={{fontSize:10,color:'var(--sub)',marginTop:2}}>{m.synonyms.join(' | ')}</div>}
+            {sidebarFilter&&(m.synonyms||[]).some(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase()))&&!(m.name.toLowerCase().includes(sidebarFilter.toLowerCase()))&&(
+              <div style={{fontSize:10,color:'#7b1fa2',marginTop:2,fontWeight:'bold'}}>≡ {(m.synonyms||[]).filter(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase())).join(', ')}</div>
+            )}
+          </div>}
+        {edit
+          ?(!renaming&&<>
+              <ArrowBtns onUp={()=>onMoveModel(cid,scid,m.id,-1)} onDown={()=>onMoveModel(cid,scid,m.id,1)} disUp={mi<=0} disDown={mi<0||mi>=fullList.length-1}/>
+              <button onClick={()=>setEditModel({id:m.id,name:m.name})} title="שנה שם" style={miniBtn('var(--sub)')}>✏</button>
+              <button onClick={()=>onDelModel(cid,m.id,scid)} title="העבר לסל מיחזור" style={miniBtn('#e53935')}>🗑</button>
+            </>)
+          :<>
+              {onToggleCompare&&(
+                <button onClick={()=>onToggleCompare(brand.id,cid,m.id)} title={inCompare?'הסר מהשוואה':'הוסף להשוואה'}
+                  style={{background:'none',border:'none',fontSize:14,cursor:'pointer',padding:'0 3px',color:inCompare?'#e65100':'var(--sub)',fontWeight:'bold'}}>
+                  {inCompare?'⊖':'⊕'}
+                </button>
+              )}
+              <button onClick={()=>onToggleFav(m.id)} style={{background:'none',border:'none',fontSize:13,cursor:'pointer',padding:'0 4px'}}>{favorites.has(m.id)?'⭐':'☆'}</button>
+            </>}
       </div>
     );
   };
-
+  const hdrBtn={background:'rgba(255,255,255,.25)',border:'none',color:'#fff',borderRadius:6,width:24,height:24,cursor:'pointer',fontSize:12,padding:0,flexShrink:0};
   return(
     <div style={{borderBottom:'1px solid var(--border)'}}>
       <div onClick={()=>setOpen(v=>!v)} style={{padding:'11px 14px',background:brand.color,color:'#fff',display:'flex',alignItems:'center',cursor:'pointer',userSelect:'none',gap:6}}>
+        {edit&&<ArrowBtns light onUp={()=>onMoveBrand(-1)} onDown={()=>onMoveBrand(1)} disUp={brandIndex<=0} disDown={brandIndex>=brandCount-1}/>}
         <span style={{flex:1,fontWeight:'bold',fontSize:14}}>{brand.name}</span>
+        {edit&&<button type="button" title="שנה שם מותג" onClick={e=>{e.stopPropagation();onRenameBrand();}} style={hdrBtn}>✏</button>}
         {brand.hidden && <span title="מותג מוסתר מצופים" style={{fontSize:11,opacity:.9}}>🙈</span>}
         <span style={{fontSize:11,opacity:.8}}>{open?'▲':'▼'}</span>
       </div>
       {open&&<>
-        {brand.categories.map(c=>{
+        {brand.categories.map((c,ci)=>{
           const q=sidebarFilter?sidebarFilter.toLowerCase():'';
           const mm=m=>!q||m.name.toLowerCase().includes(q)||(m.synonyms||[]).some(s=>s.toLowerCase().includes(q));
           const visibleModels=(sidebarFilter?c.models.filter(mm):c.models).filter(m=>canSeeHidden||!m.hidden);
@@ -351,32 +387,32 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
           return(
             <div key={c.id}>
               <div style={{display:'flex',alignItems:'center',background:'rgba(127,140,165,.14)',borderBottom:'1px solid var(--border)',minHeight:36}}>
-                {editCat?.id===c.id&&admin
+                {edit&&editCat?.id!==c.id&&<ArrowBtns onUp={()=>onMoveCat(c.id,-1)} onDown={()=>onMoveCat(c.id,1)} disUp={ci===0} disDown={ci===brand.categories.length-1}/>}
+                {editCat?.id===c.id&&edit
                   ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px'}}>
                      <input value={editCat.name} autoFocus onChange={e=>setEditCat({id:c.id,name:e.target.value})}
                        onKeyDown={e=>{if(e.key==='Enter'){onEditCat(c.id,editCat.name);setEditCat(null);}if(e.key==='Escape')setEditCat(null);}}
-                       style={{flex:1,border:'1px solid var(--border)',borderRadius:4,padding:'3px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
+                       style={{flex:1,minWidth:0,border:'1px solid var(--border)',borderRadius:4,padding:'3px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
                      <button onClick={()=>{onEditCat(c.id,editCat.name);setEditCat(null);}} style={{background:brand.color,color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
                      <button onClick={()=>setEditCat(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
                    </div>
-                  :<div onClick={()=>toggleCat(c.id)} style={{flex:1,padding:'8px 14px 8px 20px',cursor:'pointer',color:'var(--sub)',fontSize:13,userSelect:'none',display:'flex',alignItems:'center'}}>
+                  :<div onClick={()=>toggleCat(c.id)} style={{flex:1,minWidth:0,padding:'8px 14px 8px 8px',paddingRight:edit?6:20,cursor:'pointer',color:'var(--sub)',fontSize:13,userSelect:'none',display:'flex',alignItems:'center'}}>
                      <span style={{flex:1}}>{c.name}</span><span style={{fontSize:10}}>{openCats[c.id]?'▲':'▼'}</span>
                    </div>
                 }
-                {admin&&editCat?.id!==c.id&&(
+                {editor&&editCat?.id!==c.id&&(
                   <div style={{display:'flex',flexShrink:0,paddingLeft:4}}>
                     <button onClick={e=>{e.stopPropagation();startAdd(c.id,null);}} title="הוסף דגם" style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:20,fontWeight:'bold',padding:'2px 6px',lineHeight:1}}>+</button>
-                    <button onClick={e=>{e.stopPropagation();setAddingSub(c.id);setNewSubName('');}} title="הוסף תת-קטגוריה" style={{background:'none',border:'none',color:'#7b1fa2',cursor:'pointer',fontSize:14,padding:'2px 4px'}}>📂</button>
-                    <button onClick={e=>{e.stopPropagation();setEditCat({id:c.id,name:c.name});}} style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:13,padding:'2px 4px'}}>✏</button>
-                    <button onClick={e=>{e.stopPropagation();onDelCat(c.id);}} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:13,padding:'2px 5px'}}>🗑</button>
+                    {edit&&<>
+                      <button onClick={e=>{e.stopPropagation();setAddingSub(c.id);setNewSubName('');}} title="הוסף תת-קטגוריה" style={{background:'none',border:'none',color:'#7b1fa2',cursor:'pointer',fontSize:14,padding:'2px 4px'}}>📂</button>
+                      <button onClick={e=>{e.stopPropagation();setEditCat({id:c.id,name:c.name});}} title="שנה שם" style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:13,padding:'2px 4px'}}>✏</button>
+                      <button onClick={e=>{e.stopPropagation();onDelCat(c.id);}} title="העבר לסל מיחזור" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:13,padding:'2px 5px'}}>🗑</button>
+                    </>}
                   </div>
                 )}
-                {editor&&!admin&&editCat?.id!==c.id&&(
-                  <button onClick={e=>{e.stopPropagation();startAdd(c.id,null);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:20,fontWeight:'bold',padding:'2px 8px',lineHeight:1}}>+</button>
-                )}
               </div>
-              {admin&&addingSub===c.id&&(
-                <div style={{padding:'6px 10px',background:'#f3e5f5',display:'flex',gap:6,borderBottom:'1px solid var(--border)'}}>
+              {edit&&addingSub===c.id&&(
+                <div style={{padding:'6px 10px',background:'var(--row2)',display:'flex',gap:6,borderBottom:'1px solid var(--border)'}}>
                   <input value={newSubName} autoFocus onChange={e=>setNewSubName(e.target.value)}
                     onKeyDown={e=>{if(e.key==='Enter'&&newSubName.trim()){onAddSubCat(c.id,newSubName.trim());setNewSubName('');setAddingSub(null);}if(e.key==='Escape')setAddingSub(null);}}
                     placeholder="שם תת-קטגוריה..."
@@ -392,30 +428,31 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
                 {(sidebarFilter?visibleSubs:subCats).map(sc=>{
                   const scModels=(sidebarFilter?sc.models.filter(mm):sc.models).filter(m=>canSeeHidden||!m.hidden);
                   if(sidebarFilter&&!scModels.length)return null;
+                  const si=subCats.findIndex(x=>x.id===sc.id);
                   return(
                     <div key={sc.id}>
-                      <div style={{display:'flex',alignItems:'center',background:'#f3e5f511',borderBottom:'1px solid var(--border)',minHeight:32,paddingRight:12}}>
-                        {editSub?.id===sc.id&&admin
+                      <div style={{display:'flex',alignItems:'center',background:'rgba(123,31,162,.07)',borderBottom:'1px solid var(--border)',minHeight:32,paddingRight:edit?4:12}}>
+                        {edit&&editSub?.id!==sc.id&&<ArrowBtns onUp={()=>onMoveSub(c.id,sc.id,-1)} onDown={()=>onMoveSub(c.id,sc.id,1)} disUp={si<=0} disDown={si>=subCats.length-1}/>}
+                        {editSub?.id===sc.id&&edit
                           ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px'}}>
                              <input value={editSub.name} autoFocus onChange={e=>setEditSub({id:sc.id,name:e.target.value})}
                                onKeyDown={e=>{if(e.key==='Enter'){onEditSubCat(c.id,sc.id,editSub.name);setEditSub(null);}if(e.key==='Escape')setEditSub(null);}}
-                               style={{flex:1,border:'1px solid #ce93d8',borderRadius:4,padding:'3px 6px',fontSize:11,color:'var(--inp)',background:'var(--ibg)'}}/>
+                               style={{flex:1,minWidth:0,border:'1px solid #ce93d8',borderRadius:4,padding:'3px 6px',fontSize:11,color:'var(--inp)',background:'var(--ibg)'}}/>
                              <button onClick={()=>{onEditSubCat(c.id,sc.id,editSub.name);setEditSub(null);}} style={{background:'#7b1fa2',color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
                              <button onClick={()=>setEditSub(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
                            </div>
-                          :<div onClick={()=>toggleSub(sc.id)} style={{flex:1,padding:'6px 8px 6px 20px',cursor:'pointer',color:'#7b1fa2',fontSize:12,userSelect:'none',display:'flex',alignItems:'center',gap:4}}>
+                          :<div onClick={()=>toggleSub(sc.id)} style={{flex:1,minWidth:0,padding:'6px 8px 6px 20px',cursor:'pointer',color:'#7b1fa2',fontSize:12,userSelect:'none',display:'flex',alignItems:'center',gap:4}}>
                              <span>📂</span><span style={{flex:1,fontWeight:'600'}}>{sc.name}</span><span style={{fontSize:10}}>{openSubs[sc.id]?'▲':'▼'}</span>
                            </div>
                         }
-                        {admin&&editSub?.id!==sc.id&&(
+                        {editor&&editSub?.id!==sc.id&&(
                           <div style={{display:'flex',flexShrink:0,paddingLeft:4}}>
-                            <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 5px',lineHeight:1}}>+</button>
-                            <button onClick={e=>{e.stopPropagation();setEditSub({id:sc.id,name:sc.name});}} style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:12,padding:'2px 4px'}}>✏</button>
-                            <button onClick={e=>{e.stopPropagation();onDelSubCat(c.id,sc.id);}} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:12,padding:'2px 5px'}}>🗑</button>
+                            <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} title="הוסף דגם" style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 5px',lineHeight:1}}>+</button>
+                            {edit&&<>
+                              <button onClick={e=>{e.stopPropagation();setEditSub({id:sc.id,name:sc.name});}} title="שנה שם" style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:12,padding:'2px 4px'}}>✏</button>
+                              <button onClick={e=>{e.stopPropagation();onDelSubCat(c.id,sc.id);}} title="העבר לסל מיחזור" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:12,padding:'2px 5px'}}>🗑</button>
+                            </>}
                           </div>
-                        )}
-                        {editor&&!admin&&editSub?.id!==sc.id&&(
-                          <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 8px',lineHeight:1}}>+</button>
                         )}
                       </div>
                       {(openSubs[sc.id]||sidebarFilter)&&<>
@@ -444,8 +481,6 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
     </div>
   );
 }
-
-
 // ══════════ CART PANEL ══════════
 function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
   const[colSel,setColSel]=useState(new Set(waDefaults));
