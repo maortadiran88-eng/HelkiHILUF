@@ -16,7 +16,39 @@ async function compressImg(file) {
   });
 }
 
-const updBrands=(brands,bid,cid,mid,fn)=>brands.map(b=>b.id!==bid?b:{...b,categories:b.categories.map(c=>c.id!==cid?c:{...c,models:c.models.map(m=>m.id!==mid?m:fn(m))})});
+const updBrands=(brands,bid,cid,mid,fn)=>brands.map(b=>b.id!==bid?b:{...b,categories:b.categories.map(c=>{
+  if(c.id!==cid)return c;
+  const cc={...c,models:c.models.map(m=>m.id!==mid?m:fn(m))};
+  // models that live inside a sub-category used to be skipped here — so edits to them never reached the state
+  if(c.subCategories)cc.subCategories=c.subCategories.map(sc=>({...sc,models:(sc.models||[]).map(m=>m.id!==mid?m:fn(m))}));
+  return cc;
+})});
+
+
+// Copy parts into a model. Columns are matched by id, then by name; columns the target lacks are added so no value is lost.
+// With skipDup, parts whose מק"ט תדיראן (or Hebrew name when there is no מק"ט) already exist in the target are skipped.
+function copyPartsInto(m, parts, srcCols, skipDup, newId){
+  const cols=[...m.columns], map={};
+  srcCols.forEach(sc=>{
+    let t=cols.find(c=>c.id===sc.id)||cols.find(c=>c.name===sc.name);
+    if(!t){t={...sc};cols.push(t);}
+    map[sc.id]=t.id;
+  });
+  const tadCol=cols.find(c=>c.id==='tadPn')||cols.find(c=>(c.name||'').includes('תדיראן'));
+  const heCol=cols.find(c=>c.id==='nameHe');
+  const keyOf=p=>{const t=tadCol?(p.values[tadCol.id]||'').trim():'';return t?'t:'+t.toLowerCase():(heCol?'h:'+(p.values[heCol.id]||'').trim().toLowerCase():'');};
+  const have=new Set(m.parts.map(keyOf).filter(Boolean));
+  const add=[];let skipped=0;
+  parts.forEach(p=>{
+    const values=Object.fromEntries(Object.entries(p.values||{}).map(([k,v])=>[map[k]||k,v]));
+    const np={...JSON.parse(JSON.stringify(p)),id:newId(),values};
+    const k=keyOf(np);
+    if(skipDup&&k&&have.has(k)){skipped++;return;}
+    if(k)have.add(k);
+    add.push(np);
+  });
+  return {model:{...m,columns:cols,parts:[...m.parts,...add]},n:add.length,skipped};
+}
 
 function fuzzyMatch(q,text){
   // Exact match only — no typo tolerance
@@ -42,9 +74,9 @@ const INS = {width:'100%',padding:'10px 14px',borderRadius:9,border:'1px solid v
 
 function Modal({children,onClose,wide,title}){
   return(
-    <div style={{position:'fixed',inset:0,background:'rgba(15,23,42,.6)',zIndex:800,display:'flex',alignItems:'center',justifyContent:'center',padding:16,backdropFilter:'blur(1px)'}} onClick={onClose}>
-      <div style={{background:'var(--card)',borderRadius:16,padding:24,width:'100%',maxWidth:wide?720:390,maxHeight:'92vh',overflowY:'auto',animation:'popIn .16s ease-out',color:'var(--text)',boxShadow:'0 20px 60px rgba(0,0,0,.35)'}} dir="rtl" onClick={e=>e.stopPropagation()}>
-        {title&&<div style={{fontWeight:800,fontSize:17,marginBottom:16,borderBottom:'1px solid var(--border)',paddingBottom:14}}>{title}</div>}
+    <div style={{position:'fixed',inset:0,background:'rgba(15,23,42,.6)',zIndex:800,display:'flex',alignItems:'center',justifyContent:'center',padding:16,backdropFilter:'blur(6px)'}} onClick={onClose}>
+      <div style={{background:'var(--card)',borderRadius:24,padding:26,width:'100%',maxWidth:wide?720:390,maxHeight:'92vh',overflowY:'auto',animation:'popIn .2s var(--ease)',border:'1px solid var(--border)',color:'var(--text)',boxShadow:'0 20px 60px rgba(0,0,0,.35)'}} dir="rtl" onClick={e=>e.stopPropagation()}>
+        {title&&<div className="disp" style={{fontSize:21,marginBottom:16,borderBottom:'1px solid var(--border)',paddingBottom:14}}>{title}</div>}
         {children}
       </div>
     </div>
@@ -155,15 +187,20 @@ function AirParticles(){
     const move = e => { const r=canvas.getBoundingClientRect(); mouseX=e.clientX-r.left; mouseY=e.clientY-r.top; };
     const parent = canvas.parentElement;
     if(parent) parent.addEventListener('mousemove', move);
-    const particles = Array.from({length:34}, () => ({
+    const particles = Array.from({length:window.__LITE__?10:34}, () => ({
       x:Math.random()*W, y:Math.random()*H+H*.2,
       r:Math.random()*2+1, vy:-(Math.random()*.4+.2), vx:(Math.random()-.5)*.25,
       a:Math.random()*.4+.12
     }));
-    const tick = () => {
+    let last = 0, running = false;
+    const tick = (ts) => {
+      raf = requestAnimationFrame(tick);
+      if (document.hidden) return;
+      if (window.__LITE__ && ts - last < 50) return;   // ~20fps במכשירים חלשים
+      last = ts;
       ctx.clearRect(0,0,W,H);
       const dark = document.documentElement.classList.contains('dark');
-      const color = dark ? '49,215,232' : '10,42,99';
+      const color = dark ? '59,217,234' : '10,42,99';
       particles.forEach(p => {
         const dx=(mouseX-p.x)*.0005, dy=(mouseY-p.y)*.0005;
         p.x+=p.vx+dx; p.y+=p.vy+dy;
@@ -172,11 +209,15 @@ function AirParticles(){
         ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
         ctx.fillStyle = `rgba(${color},${p.a})`; ctx.fill();
       });
-      raf = requestAnimationFrame(tick);
     };
-    tick();
+    // רץ רק כשהקנבס נראה על המסך (לא מוסתר, לא מחוץ לתצוגה)
+    const start = () => { if (!running) { running = true; raf = requestAnimationFrame(tick); } };
+    const stop  = () => { running = false; cancelAnimationFrame(raf); };
+    let io = null;
+    if ('IntersectionObserver' in window) { io = new IntersectionObserver(es => { es[0] && es[0].isIntersecting ? start() : stop(); }); io.observe(canvas); }
+    else start();
     return () => {
-      cancelAnimationFrame(raf);
+      stop(); if (io) io.disconnect();
       window.removeEventListener('resize', resize);
       if(parent) parent.removeEventListener('mousemove', move);
     };
@@ -188,7 +229,7 @@ function Breadcrumb({items,onHome}){
   // items: [{label, onClick}] — last item renders as the current (non-clickable) page
   return(
     <div className="tc-breadcrumb" dir="rtl">
-      <span className="seg" onClick={onHome}>🏠 קטלוג חלקי חילוף</span>
+      <span className="seg" onClick={onHome}><Ic n="home" s={15}/>קטלוג חלקי חילוף</span>
       {items.map((it,i)=>(
         <React.Fragment key={i}>
           <span className="sep">›</span>
@@ -215,9 +256,9 @@ function NewsTicker({items}){
   },[items]);
   if(!items||!items.length)return null;
   return(
-    <div style={{background:'#1a56a0',color:'#fff',height:30,overflow:'hidden',display:'flex',alignItems:'center',position:'relative',zIndex:190,boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}>
-      <div style={{flexShrink:0,background:'#1043a0',padding:'0 14px',height:'100%',display:'flex',alignItems:'center',fontWeight:'bold',fontSize:12,whiteSpace:'nowrap',gap:5,letterSpacing:.3}}>
-        📰 <span>עדכון</span>
+    <div style={{background:'var(--ticker-bg)',color:'#fff',height:34,overflow:'hidden',display:'flex',alignItems:'center',position:'relative',zIndex:190,boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}>
+      <div style={{flexShrink:0,background:'var(--ticker-label)',padding:'0 14px',height:'100%',display:'flex',alignItems:'center',fontWeight:'bold',fontSize:12,whiteSpace:'nowrap',gap:5,letterSpacing:.3}}>
+        <Ic n="news" s={15}/><span>עדכון</span>
         {items.length>1&&<span style={{background:'rgba(255,255,255,.2)',borderRadius:10,padding:'1px 7px',fontSize:11}}>{idx+1}/{items.length}</span>}
       </div>
       <div style={{overflow:'hidden',flex:1,padding:'0 16px',display:'flex',alignItems:'center'}}>
@@ -248,10 +289,10 @@ function TipsBar({tips,canEdit,onEdit}){
   },[tips]);
   if(!tips||!tips.length)return null;
   return(
-    <div style={{background:'#fff8e1',borderBottom:'1px solid #ffe082',padding:'5px 14px',fontSize:12,color:'#795548',display:'flex',alignItems:'center',gap:8,minHeight:28}}>
-      <span style={{flexShrink:0}}>💡</span>
+    <div style={{background:'var(--card2)',borderBottom:'1px solid var(--border)',padding:'6px 14px',fontSize:12.5,color:'var(--text2)',display:'flex',alignItems:'center',gap:8,minHeight:28}}>
+      <span style={{flexShrink:0,color:'var(--cyan)',display:'flex'}}><Ic n="bolt" s={15}/></span>
       <span style={{transition:'opacity .4s',opacity:visible?1:0,flex:1}}>{tips[idx]||''}</span>
-      {canEdit&&<button onClick={onEdit} style={{background:'none',border:'none',cursor:'pointer',fontSize:13,color:'#b8860b',flexShrink:0,padding:'0 4px'}} title="ערוך טיפים">✏️</button>}
+      {canEdit&&<button onClick={onEdit} style={{background:'none',border:'none',cursor:'pointer',fontSize:13,color:'var(--sub)',flexShrink:0,padding:'0 4px',display:'flex'}} title="ערוך טיפים"><Ic n="edit" s={15}/></button>}
     </div>
   );
 }
@@ -315,43 +356,53 @@ function getGreeting(greetings){
 
 // ── Help Modal ──
 function HelpModal({role,onClose}){
-  const isViewer=role==='viewer',isEditor=role==='editor',isAdmin=role==='admin';
-  const sections=isViewer?[
-    {icon:'🔍',title:'חיפוש',text:'השתמש בשורת החיפוש למעלה. ניתן לחפש לפי שם חלק, מק"ט, שם דגם. החיפוש סולח על שגיאות כתיב.'},
-    {icon:'📁',title:'ניווט',text:'בסרגל הצד השמאלי תמצא את כל המותגים והדגמים. לחץ ☰ לפתיחת הסרגל.'},
-    {icon:'✅',title:'בחירת חלקים',text:'לחץ על שורה לבחירתה. בחר מספר שורות ושלח בווצאפ בלחיצה אחת.'},
-    {icon:'🛒',title:'סל חלקים',text:'לחץ 🛒 על חלק כדי להוסיפו לסל. מהסל ניתן לשלוח את כל החלקים יחד.'},
-    {icon:'⭐',title:'מועדפים',text:'לחץ ⭐ ליד דגם לשמירה במועדפים לגישה מהירה מדף הבית.'},
-    {icon:'💬',title:'חסר דגם?',text:'בדף הבית: "חסר לך דגם?" — השתמש בטופס כדי לבקש הוספת דגם חדש.'},
-  ]:isEditor?[
-    {icon:'➕',title:'הוספת דגמים',text:'בסרגל הצד לחץ + ליד קטגוריה להוספת דגם. הקלד שם ובחר מהרשימה למניעת כפילויות.'},
-    {icon:'✏️',title:'עריכה',text:'לחץ ישירות על תא בטבלה לעריכה. שינויים נשמרים אוטומטית. ניתן לערוך שם דגם בלחיצה על השם בכותרת.'},
-    {icon:'📋',title:'הדבקת נתונים',text:'לחץ "הדבק" להדבקת נתונים מ-Excel. הסדר: לפי עמודות הטבלה.'},
-    {icon:'⛔',title:'הופסק',text:'לחץ ⛔ לסימון חלק כהופסק. הוא ימשיך להופיע באדום.'},
-    {icon:'📋',title:'לוח משימות',text:'בדף הבית תראה לוח משימות עם דגמים חסרי מק"ט ודיווחים ממתינים.'},
-  ]:[
-    {icon:'⚙',title:'ניהול מותגים',text:'לחץ ⚙ לניהול מותגים — הוספה, עריכה, שינוי צבע.'},
-    {icon:'🔑',title:'הגדרות',text:'לחץ 🔑 לשינוי סיסמאות, טיפים, ברכות ומסך כניסה.'},
-    {icon:'📢',title:'הודעת מערכת',text:'לחץ 📢 לשליחת הודעה שתופיע לכל המשתמשים בכניסה הבאה.'},
-    {icon:'📊',title:'דשבורד',text:'לחץ 📊 לדשבורד עם גרפי צפיות ולוח משימות.'},
-    {icon:'🕐',title:'גרסאות',text:'לחץ 🕐 לגרסאות קודמות — ניתן לשחזר כל גרסה בלחיצה אחת.'},
-    {icon:'📰',title:'חדשות',text:'לחץ 📰 לעריכת שורת החדשות הרצה בראש האתר.'},
-    {icon:'✏️',title:'עריכת הסרגל',text:'בסרגל הצד לחץ "✏️ עריכה": חצים ▲▼ להזזת מותגים, קטגוריות, תתי-קטגוריות ודגמים, ✏ לשינוי שם, 🗑 להעברה לסל מיחזור.'},
-    {icon:'🗑️',title:'סל מיחזור',text:'דגם, קטגוריה או תת-קטגוריה שנמחקו נכנסים ל"🗑️ סל מיחזור" בסרגל הצד. משם אפשר לשחזר אותם (עם כל החלקים והתמונות) או למחוק לצמיתות.'},
-    {icon:'📝',title:'עריכה מסיבית באקסל',text:'תפריט ⋮ → "עריכה מסיבית באקסל": מורידים קובץ עם כל החלקים, עורכים שמות/מק"טים או מוסיפים עמודת תרגום, וטוענים חזרה. מוצגת תצוגה מקדימה, שום דבר לא נמחק, ואפשר לבטל.'},
-    {icon:'🗜️',title:'גיבוי מלא',text:'בתפריט ⋮ → "גיבוי מלא (ZIP + תמונות)" מוריד קובץ ZIP עם כל הקטלוג, קובץ Excel וכל התמונות. לשחזור: "שחזור מגיבוי ZIP".'},
+  const isViewer=role==='viewer',isEditor=role==='editor';
+  const common=[
+    {icon:'🔍',title:'חיפוש',text:'לחצו על החיפוש בכותרת (או Ctrl+K במחשב) וחפשו לפי מק"ט תדיראן, מק"ט יצרן, שם דגם או שם חלק. התוצאה המדויקת ביותר מופיעה ראשונה.'},
+    {icon:'📁',title:'מותגים ודגמים',text:'לחצו על ☰ (במובייל "מותגים" בשורה התחתונה) לפתיחת סרגל המותגים. בחרו מותג, קטגוריה ודגם.'},
+    {icon:'✅',title:'בחירת חלקים',text:'לחצו על שורה בטבלה כדי לבחור אותה. אפשר לבחור כמה שורות ולשלוח בוואטסאפ, להעתיק או לייצא PDF.'},
+    {icon:'🛒',title:'סל חלקים',text:'הוסיפו חלקים לסל מכמה דגמים, ומשם שלחו בוואטסאפ או ייצאו את כולם יחד.'},
+    {icon:'⭐',title:'מועדפים ואחרונים',text:'לחצו על ⭐ ליד דגם לשמירה. הדגמים שנצפו לאחרונה והחיפושים האחרונים מופיעים בחלון החיפוש.'},
+    {icon:'↗️',title:'שיתוף דגם',text:'בדף דגם לחצו "שיתוף" לשליחת קישור ישיר לדגם בוואטסאפ או בכל אפליקציה אחרת.'},
+    {icon:'🔧',title:'מצב טכנאי',text:'בתפריט ⋮ ← "מצב טכנאי": טקסט וכפתורים גדולים יותר לעבודה בשטח.'},
+    {icon:'📶',title:'בלי קליטה',text:'האתר נפתח גם בלי אינטרנט עם העותק האחרון שנשמר במכשיר (לצפייה בלבד). בתפריט ⋮ אפשר גם להתקין אותו כאפליקציה.'},
   ];
+  const viewerOnly=[
+    {icon:'💬',title:'חסר דגם?',text:'בדף הבית לחצו "חסר לך דגם?" ומלאו את הטופס לבקשת הוספה.'},
+    {icon:'⚠️',title:'שגיאה בחלק?',text:'בסרגל הכלים של הדגם לחצו "דווח שגיאה" ופרטו מה לא תקין. הדיווח מגיע למנהלי הקטלוג.'},
+  ];
+  const editorOnly=[
+    {icon:'✏️',title:'מצב עריכה',text:'כברירת מחדל מוצג האתר כמו שהצופים רואים אותו. לחצו על "✏️ עריכה" בכותרת (או ⋮ ← כניסה למצב עריכה) כדי לערוך, ובסיום "סיום עריכה". בזמן עריכה מוצג פס כחול למעלה.'},
+    {icon:'🧭',title:'מרכז ניהול',text:'⋮ ← מרכז ניהול: כל כלי הניהול במקום אחד, מסודרים לפי מטרה, עם חיפוש כלי, פעולות מהירות ומונים (בעיות נתונים, התראות, גיבוי אחרון).'},
+    {icon:'➕',title:'הוספת דגמים',text:'במצב עריכה, בסרגל המותגים לחצו + ליד קטגוריה. הקלידו שם ובחרו מהרשימה כדי למנוע כפילויות.'},
+    {icon:'✏️',title:'עריכת חלקים',text:'במצב עריכה לחצו על תא בטבלה כדי לערוך (השינויים נשמרים אוטומטית). מסמנים כמה חלקים? ⚙ פעולות מאפשר הסתרה, "הופסק", שכפול, העתקה, העברה ומחיקה.'},
+    {icon:'📋',title:'הדבקה מ-Excel',text:'לחצו "הדבק" והדביקו נתונים מ-Excel לפי סדר עמודות הטבלה. אפשר גם מרכז ניהול ← ייבוא חלקים מ-Excel.'},
+    {icon:'🔎',title:'חיפוש והחלפה',text:'מרכז ניהול ← חיפוש והחלפה: תיקון טקסט או מק"ט בכל הקטלוג, עם תצוגה מקדימה, בחירה פרטנית ואפשרות ביטול.'},
+    {icon:'↶',title:'ביטול ושחזור',text:'כל שינוי אפשר לבטל: Ctrl+Z (או ⋮ ← ביטול פעולה אחרונה), וביצוע מחדש עם Ctrl+Y.'},
+    {icon:'👁️',title:'הסתרה והופסק',text:'סמנו חלק כ"הופסק" (מופיע באדום) או הסתירו אותו מלקוחות. פריטים מוסתרים מוצגים רק במצב עריכה, ובמצב צפייה רואים בדיוק מה שהצופים רואים.'},
+    {icon:'🔔',title:'התראות ומשימות',text:'⋮ ← התראות: דיווחי שגיאות ובקשות מצופים. בדף הבית מופיע לוח משימות.'},
+  ];
+  const adminOnly=[
+    {icon:'📁',title:'סידור ומחיקה',text:'במצב עריכה, בסרגל המותגים: חצי ▲▼ להזזה, שינוי שם ומחיקה. מחיקות נשמרות 30 יום בסל המחזור (מרכז ניהול ← סל מחזור).'},
+    {icon:'👥',title:'משתמשים וסיסמאות',text:'מרכז ניהול ← ניהול משתמשים: הוספת משתמשים, תפקידים ושינוי סיסמאות. אחרי החלפת סיסמה המשתמש יתבקש להיכנס מחדש.'},
+    {icon:'⚙️',title:'הגדרות האתר',text:'מרכז ניהול ← הגדרות האתר: ברכות לפי שעה, מסך כניסה, הצהרת אחריות, טיפים וברירות מחדל לוואטסאפ.'},
+    {icon:'🧪',title:'בדיקת איכות נתונים',text:'מרכז ניהול ← בדיקת איכות נתונים: דגמים בלי חלקים או שרטוטים, מק"טים חסרים או כפולים. לחיצה על שורה פותחת את הדגם.'},
+    {icon:'📢',title:'חדשות והודעות',text:'מרכז ניהול ← שורת חדשות (הטקסט הרץ בראש האתר) והודעת מערכת (תוצג לכל המשתמשים).'},
+    {icon:'💾',title:'גיבוי ועבודה במחשב',text:'מרכז ניהול ← גיבוי ועבודה במחשב: הורדת גיבוי מלא (ZIP עם כל החלקים והשרטוטים), ומצב עבודה מקומית שממשיך לעבוד גם כשהשרת לא זמין.'},
+    {icon:'📋',title:'יומן פעילות ותובנות',text:'מרכז ניהול ← יומן פעילות (מי שינה מה ומתי) וחיפושים שלא נמצאו (מה צופים מחפשים ואין בקטלוג). גרסאות קודמות: מרכז ניהול ← היסטוריה / גרסאות.'},
+  ];
+  const sections=[...common,...(isViewer?viewerOnly:[...editorOnly,...(isEditor?[]:adminOnly)])];
   return(
     <Modal onClose={onClose} wide title="❓ מדריך שימוש">
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:16}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))',gap:10,marginBottom:16}}>
         {sections.map((s,i)=>(
-          <div key={i} style={{background:'var(--row2)',borderRadius:10,padding:'12px 14px',borderRight:'3px solid #1565c0'}}>
-            <div style={{fontWeight:'bold',fontSize:13,marginBottom:4,color:'var(--text)'}}>{s.icon} {s.title}</div>
-            <div style={{fontSize:12,color:'var(--sub)',lineHeight:1.6}}>{s.text}</div>
+          <div key={i} style={{background:'var(--card2)',border:'1px solid var(--border)',borderRadius:14,padding:'12px 14px',borderInlineStart:'3px solid var(--cyan)'}}>
+            <div style={{fontWeight:800,fontSize:13.5,marginBottom:4,color:'var(--text)'}}>{s.icon} {s.title}</div>
+            <div style={{fontSize:12.5,color:'var(--sub)',lineHeight:1.65}}>{s.text}</div>
           </div>
         ))}
       </div>
-      <button onClick={onClose} style={{width:'100%',...BPr('#1565c0')}}>הבנתי ✓</button>
+      <button onClick={onClose} className="btn btn-primary" style={{width:'100%'}}>הבנתי ✓</button>
     </Modal>
   );
 }

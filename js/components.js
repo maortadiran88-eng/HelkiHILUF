@@ -4,11 +4,12 @@ function LoginScreen({data,onLogin}){
   const submit=()=>{
     if(exiting)return;
     const users=data.users||DEFAULT_USERS;
-    const match=users.find(u=>u.pass===pwd);
+    const match=users.find(u=>u.pass===pwd||(u.ph&&u.ph===pwHash(pwd)));
     if(match){
       // Fade/scale the login screen out first, then hand off — so the
       // transition into the home screen feels like one continuous screen
       // instead of an abrupt swap.
+      try{saveSession(match,pwd);}catch(e){}
       setExiting(true);
       setTimeout(()=>onLogin(match.role,match.id,match.label), 480);
     }
@@ -23,29 +24,29 @@ function LoginScreen({data,onLogin}){
         <div aria-hidden className="login-blob-b" style={{position:'absolute',width:240,height:240,borderRadius:'50%',filter:'blur(70px)',opacity:.5,bottom:-50,left:-40}}/>
         <div aria-hidden className="login-blob-c" style={{position:'absolute',width:200,height:200,borderRadius:'50%',filter:'blur(70px)',opacity:.45,top:'42%',left:'28%'}}/>
 
-        <div style={{position:'relative',zIndex:1,width:'100%',maxWidth:380,animation:'slideUp .35s ease-out'}}>
-          <div className="glass" style={{borderRadius:'var(--radius-xl)',padding:'36px 30px 28px',textAlign:'center',boxShadow:'0 20px 50px var(--shadow2)'}}>
+        <div style={{position:'relative',zIndex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:'clamp(24px,7vw,110px)',width:'100%',maxWidth:1000}}><div style={{width:'100%',maxWidth:380,animation:'slideUp .4s var(--ease)'}}>
+          <div className="glass" style={{borderRadius:'var(--radius-xl)',padding:'38px 30px 28px',textAlign:'center',boxShadow:'0 20px 50px var(--shadow2)'}}>
             <div style={{marginBottom:22}}>
               <div style={{fontWeight:900,fontSize:22,letterSpacing:2,color:'var(--text)'}}>TADI<span style={{color:'var(--primary)'}}>RAN</span></div>
               <div style={{fontSize:9.5,letterSpacing:3,color:'var(--sub)',marginTop:2,fontWeight:700}}>P A R T S &nbsp; C A T A L O G</div>
             </div>
-            <div style={{fontWeight:800,fontSize:20,color:'var(--text)',marginBottom:6,lineHeight:1.4,whiteSpace:'pre-line'}}>{data.welcomeTitle||'ברוך הבא לקטלוג חלקי חילוף'}</div>
+            <div className="disp" style={{fontSize:26,color:'var(--text)',marginBottom:8,lineHeight:1.25,whiteSpace:'pre-line'}}>{data.welcomeTitle||'ברוך הבא לקטלוג חלקי חילוף'}</div>
             <div style={{fontSize:13.5,color:'var(--sub)',marginBottom:28}}>{data.welcomeSub||'תחת המותג תדיראן'}</div>
 
             <input type="password" value={pwd} onChange={e=>{setPwd(e.target.value);setErr('');}} onKeyDown={e=>e.key==='Enter'&&submit()} placeholder="הזן סיסמת כניסה" autoFocus
               style={{width:'100%',padding:'13px 16px',borderRadius:12,border:`1.5px solid ${err?'var(--red)':'var(--border2)'}`,fontSize:15,textAlign:'center',marginBottom:err?8:16,outline:'none',boxSizing:'border-box',background:'var(--ibg)',color:'var(--inp)'}}/>
-            {err&&<div style={{color:'var(--red)',fontSize:12.5,marginBottom:14,fontWeight:700}}>⚠ {err}</div>}
-            <button onClick={submit} style={{width:'100%',padding:'13px',fontSize:15.5,marginBottom:22,borderRadius:12,border:'none',background:'var(--primary)',color:'#fff',fontWeight:800,cursor:'pointer',boxShadow:'0 8px 20px var(--cyan-glow)'}}>
-              כניסה למערכת ←
+            {err&&<div style={{color:'var(--red)',fontSize:12.5,marginBottom:14,fontWeight:700}}>{err}</div>}
+            <button onClick={submit} style={{width:'100%',padding:'13px',fontSize:15.5,marginBottom:22,borderRadius:12,border:'none',background:'var(--primary)',color:'var(--on-primary)',fontWeight:700,cursor:'pointer',boxShadow:'0 14px 28px -12px var(--cyan-glow)',display:'flex',alignItems:'center',justifyContent:'center',gap:10}}>
+              כניסה למערכת<Ic n="arrow" s={18} sw={1.9}/>
             </button>
 
 
           <div style={{background:'var(--orange-bg)',border:'1px solid var(--orange)',borderRadius:12,padding:'12px 14px',fontSize:12,color:'var(--orange)',textAlign:'right',lineHeight:1.7,fontWeight:500}}>
-            ⚠️ {data.disclaimer||'מערכת זו מיועדת לשימוש עובדי תדיראן בלבד.'}
+            <span style={{display:'flex',gap:10,alignItems:'flex-start'}}><span style={{marginTop:2}}><Ic n="warn" s={16}/></span><span>{data.disclaimer||'מערכת זו מיועדת לשימוש עובדי תדיראן בלבד.'}</span></span>
           </div>
         </div>
         <div style={{textAlign:'center',color:'var(--sub)',fontSize:11.5,marginTop:16,fontWeight:500}}>Tadiran VRF · Professional Spare Parts Catalog</div>
-      </div>
+      </div><PhoneMock/></div>
       </div>
     </div>
   );
@@ -107,16 +108,16 @@ function TechRequestBox({loginRole}){
     setLoading(false);
   };
   return(
-    <div style={{background:'var(--card)',borderRadius:12,padding:'16px 18px',boxShadow:'0 1px 4px var(--shadow)',border:'1px solid #e3f2fd',marginBottom:16}}>
-      <div style={{fontWeight:'bold',fontSize:14,color:'#1565c0',marginBottom:8}}>💬 חסר לך דגם במערכת?</div>
-      <div style={{fontSize:12,color:'var(--sub)',marginBottom:10}}>רשום את שם הדגם החסר ונוסיף אותו בהקדם</div>
+    <div className="cta-block">
+      <div className="cta-title"><Ic n="msg" s={24}/>חסר לך דגם במערכת?</div>
+      <div className="cta-sub">רשום את שם הדגם החסר ונוסיף אותו בהקדם</div>
       {sent
-        ?<div style={{textAlign:'center',color:'#4caf50',fontWeight:'bold',padding:'12px',background:'#e8f5e9',borderRadius:8}}>✅ הבקשה נשלחה! נטפל בהקדם.</div>
+        ?<div style={{textAlign:'center',color:'var(--green)',fontWeight:700,padding:'14px',background:'var(--green-bg)',borderRadius:14,display:'flex',alignItems:'center',justifyContent:'center',gap:8}}><Ic n="checkc" s={19}/>הבקשה נשלחה! נטפל בהקדם.</div>
         :<>
           <input value={name} onChange={e=>setName(e.target.value)} placeholder="שמך (אופציונלי)" style={{...INS,marginBottom:8,fontSize:13,padding:'8px 12px'}}/>
           <textarea value={text} onChange={e=>setText(e.target.value)} placeholder="לדוגמא: GREE GWH18ACC — יחידה פנימית..." rows={3}
             style={{width:'100%',padding:'9px 12px',borderRadius:8,border:'1px solid var(--border)',fontSize:13,resize:'vertical',color:'var(--inp)',background:'var(--ibg)',boxSizing:'border-box',marginBottom:10}}/>
-          <button onClick={send} disabled={loading} style={{...BPr('#1565c0'),width:'100%'}}>{loading?'⏳ שולח...':'📨 שלח בקשה'}</button>
+          <button onClick={send} disabled={loading} className="btn cta-btn">{loading?<><Ic n="hourglass" s={17}/>שולח...</>:<><Ic n="send" s={17}/>שלח בקשה</>}</button>
         </>
       }
     </div>
@@ -127,67 +128,82 @@ function TechRequestBox({loginRole}){
 function TechSiteLink(){
   return(
     <div style={{marginBottom:16}}>
-      <button onClick={()=>{if(confirm('לעבור לאתר הטכנאים?\nhttps://maortadiran88-eng.github.io/GREE/'))window.open('https://maortadiran88-eng.github.io/GREE/','_blank');}}
-        style={{width:'100%',padding:'11px 16px',background:'var(--card)',border:'2px solid #1565c030',borderRadius:12,cursor:'pointer',display:'flex',alignItems:'center',gap:10,boxShadow:'0 1px 4px var(--shadow)',color:'var(--text)',fontSize:13,fontWeight:'bold'}}>
-        <span style={{fontSize:20}}>🔧</span>
+      <button onClick={()=>{if(confirm('להמשיך לאתר הטכנאים?'))window.open('https://maortadiran88-eng.github.io/GREE/','_blank');}}
+        className="tech-link">
+        <span className="tl-ic"><Ic n="wrench" s={19}/></span>
         <span style={{flex:1,textAlign:'right'}}>אתר הטכנאים</span>
-        <span style={{color:'#1565c0',fontSize:12}}>→ לחץ לכניסה</span>
+        <span className="tl-go">לחץ לכניסה<Ic n="arrow" s={16}/></span>
       </button>
     </div>
   );
 }
 
-// ══════════ HOME SCREEN ══════════
+// ══════════ HOME SCREEN (v2) ══════════
 function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,techRequests,alerts,onOpenSidebar,query,setQuery,onOpenBrand,results,canSeeHidden}){
   const visBrands=data.brands.filter(b=>canSeeHidden||!b.hidden);
-  const total=visBrands.reduce((s,b)=>s+b.categories.reduce((ss,c)=>ss+c.models.filter(m=>canSeeHidden||!m.hidden).length,0),0);
-  const totalParts=visBrands.reduce((s,b)=>s+b.categories.reduce((ss,c)=>ss+c.models.filter(m=>canSeeHidden||!m.hidden).reduce((sss,m)=>sss+m.parts.length,0),0),0);
+  const visModels=c=>allModelsOf(c).filter(m=>canSeeHidden||!m.hidden);
+  const total=visBrands.reduce((s,b)=>s+b.categories.reduce((ss,c)=>ss+visModels(c).length,0),0);
+  const totalParts=visBrands.reduce((s,b)=>s+b.categories.reduce((ss,c)=>ss+visModels(c).reduce((sss,m)=>sss+m.parts.length,0),0),0);
   const greeting=getGreeting(data.greetings);
 
   const fmtTime=ts=>{const diff=Math.floor((Date.now()-ts)/60000);if(diff<1)return'עכשיו';if(diff<60)return`לפני ${diff} דק'`;if(diff<1440)return`לפני ${Math.floor(diff/60)} שע'`;return new Date(ts).toLocaleDateString('he-IL',{day:'2-digit',month:'2-digit'});};
-  const recentModels=recent.slice(0,6).map(rv=>{const b=data.brands.find(x=>x.id===rv.bid);const c=b?.categories.find(x=>x.id===rv.cid);const m=c?.models.find(x=>x.id===rv.mid);if(!b||!c||!m)return null;if(!canSeeHidden&&(b.hidden||m.hidden))return null;return{b,c,m,ts:rv.ts};}).filter(Boolean);
-  const favModels=[];data.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>{if(favorites.has(m.id)&&(canSeeHidden||(!b.hidden&&!m.hidden)))favModels.push({b,c,m});})));
+  const recentModels=recent.slice(0,6).map(rv=>{
+    const f=findModelDeep(data,rv.mid);
+    if(!f||(!canSeeHidden&&(f.b.hidden||f.m.hidden)))return null;
+    return{b:f.b,c:f.c,m:f.m,ts:rv.ts};
+  }).filter(Boolean);
+  const favModels=[];
+  data.brands.forEach(b=>b.categories.forEach(c=>allModelsOf(c).forEach(m=>{if(favorites.has(m.id)&&(canSeeHidden||(!b.hidden&&!m.hidden)))favModels.push({b,c,m});})));
 
   const brandStats=b=>{
     let models=0,parts=0;
-    b.categories.forEach(c=>{const ms=c.models.filter(m=>canSeeHidden||!m.hidden);models+=ms.length;ms.forEach(m=>parts+=m.parts.length);});
+    b.categories.forEach(c=>{const ms=visModels(c);models+=ms.length;ms.forEach(m=>parts+=m.parts.length);});
     return{models,parts};
   };
+  const openBrand=bid=>(onOpenBrand?onOpenBrand(bid):onOpenSidebar());
 
   return(
-    <div className="tc-container" style={{paddingBottom:44}}>
+    <div className="tc-container home2" style={{paddingBottom:44}}>
 
-      {/* ── HERO ── */}
-      <div style={{position:'relative',textAlign:'center',padding:'34px 12px 30px'}}>
-        <div style={{position:'relative',zIndex:1}}>
-          <div className="tc-page-title" style={{fontSize:26,marginBottom:6}}>קטלוג חלקי חילוף VRF</div>
-          <div className="tc-body" style={{marginBottom:22,color:'var(--sub)'}}>חיפוש חלקי חילוף לפי מק"ט, דגם או שם חלק</div>
+      {/* ── HERO: copy + live search on one side, the 3D unit on the other ── */}
+      <section className="h2-hero">
+        <div className="h2-copy">
+          {greeting&&<div className="hero-greet rise-in" style={{'--d':0}}>{greeting}</div>}
+          <h1 className="h2-title rise-in" style={{'--d':1}}>קטלוג חלקי חילוף <span className="h2-vrf">VRF</span></h1>
+          <p className="h2-sub rise-in" style={{'--d':2}}>חיפוש חלקי חילוף לפי מק"ט, דגם או שם חלק</p>
 
-          <div className="hero-search-wrap">
-            <input value={query} onChange={e=>setQuery(e.target.value)}
-              placeholder="🔍 חיפוש לפי מק&quot;ט, דגם או שם חלק..."
-              className="hero-search"/>
-            {query&&<button onClick={()=>setQuery('')} style={{position:'absolute',left:16,top:'50%',transform:'translateY(-50%)',background:'none',border:'none',cursor:'pointer',color:'var(--sub)',fontSize:18}}>✕</button>}
+          <div className="hero-search-wrap rise-in" style={{'--d':3}}>
+            <span className="hs-ic"><Ic n="search" s={21}/></span>
+            <input value={query} onChange={e=>setQuery(e.target.value)} aria-label="חיפוש חלקי חילוף"
+              placeholder="חיפוש לפי מק&quot;ט, דגם או שם חלק..." className="hero-search"/>
+            {query&&<button onClick={()=>setQuery('')} aria-label="נקה חיפוש" style={{position:'absolute',left:16,top:'50%',transform:'translateY(-50%)',background:'none',border:'none',cursor:'pointer',color:'var(--sub)',display:'flex'}}><Ic n="close" s={18}/></button>}
             {query&&<SearchResultsPanel results={results} query={query} onClose={()=>setQuery('')} onSelect={r=>onNav(r.b.id,r.c.id,r.m.id,query)}/>}
           </div>
 
-          <div style={{marginTop:18,fontSize:12.5,color:'var(--sub)'}}>{greeting}</div>
+          {!query&&<div className="h2-chips rise-in" style={{'--d':4}}>
+            {visBrands.map(b=>(
+              <button key={b.id} className="h2-chip" onClick={()=>openBrand(b.id)}><i style={{background:b.color}}/>{b.name}</button>
+            ))}
+          </div>}
         </div>
-      </div>
+      </section>
 
-      {/* ── BRAND BENTO GRID ── */}
-      <Reveal style={{marginBottom:30}}>
-        <div className="tc-sub-title" style={{textAlign:'center',marginBottom:14}}>או בחר מותג</div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:14,maxWidth:760,margin:'0 auto'}}>
+      {/* ── BRAND DOORS ── */}
+      <Reveal style={{margin:'34px 0 38px'}}>
+        <h2 className="sec-h" style={{textAlign:'center'}}>או בחרו מותג</h2>
+        <p className="sec-p" style={{textAlign:'center'}}>לחיצה על מותג פותחת אותו בסרגל, ומשם בוחרים קטגוריה ודגם</p>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:14,maxWidth:820,margin:'0 auto'}}>
           {visBrands.map((b,bi)=>{
             const st=brandStats(b);
             return(
-              <TiltCard key={b.id} onClick={()=>(onOpenBrand?onOpenBrand(b.id):onOpenSidebar())}
-                style={{gridColumn:bi===0&&visBrands.length>1?'span 2':undefined,background:'var(--card)',border:'1px solid var(--border)',borderTop:`3px solid ${b.color}`,padding:'22px 18px',display:'flex',flexDirection:'column',alignItems:'center',gap:9,textAlign:'center',boxShadow:'0 2px 10px var(--shadow)'}}>
-                <div style={{position:'relative',zIndex:2,width:46,height:46,borderRadius:12,background:b.light||(b.color+'18'),display:'flex',alignItems:'center',justifyContent:'center',fontSize:20,fontWeight:800,color:b.color}}>
+              <TiltCard key={b.id} className="brand-tile" onClick={()=>openBrand(b.id)}
+                style={{'--bc':b.color,gridColumn:bi===0&&visBrands.length>1?'span 2':undefined,padding:'26px 20px',display:'flex',flexDirection:'column',alignItems:'flex-start',justifyContent:'flex-end',gap:8,textAlign:'start'}}>
+                <span className="bd-wm" aria-hidden="true">{b.name.slice(0,2)}</span>
+                <span className="bd-go"><Ic n="arrow" s={17}/></span>
+                <div style={{position:'relative',zIndex:2,width:56,height:56,borderRadius:17,background:b.light||(b.color+'18'),display:'flex',alignItems:'center',justifyContent:'center',fontSize:21,fontWeight:700,color:b.color,letterSpacing:.5,marginBottom:'auto'}}>
                   {b.name.slice(0,2)}
                 </div>
-                <div style={{position:'relative',zIndex:2,fontWeight:800,fontSize:15,color:'var(--text)'}}>{b.name}</div>
+                <div style={{position:'relative',zIndex:2,fontSize:26,color:'var(--text)',fontFamily:'var(--disp)'}}>{b.name}</div>
                 <div className="tc-meta" style={{position:'relative',zIndex:2}}>{st.models} דגמים · {st.parts.toLocaleString()} חלקים</div>
               </TiltCard>
             );
@@ -195,18 +211,31 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
         </div>
       </Reveal>
 
+      {/* ── PRINTED CATALOGS ── */}
+      <Reveal style={{marginBottom:40}}>
+        <h2 className="sec-h" style={{textAlign:'center'}}>הקטלוג המודפס</h2>
+        <p className="sec-p" style={{textAlign:'center'}}>דפדוף בקטלוג המלא של כל מותג. נפתח בלשונית חדשה</p>
+        <PrintedCatalogs/>
+      </Reveal>
+
+      {/* ── HOW IT WORKS ── */}
+      <Reveal style={{marginBottom:40}}>
+        <h2 className="sec-h">איך זה עובד</h2>
+        <p className="sec-p">שלושה צעדים מהחיפוש עד ההזמנה</p>
+        <HowItWorks/>
+      </Reveal>
+
       {/* Favorites */}
       {favModels.length>0&&(
-        <Reveal style={{marginBottom:22}}>
-          <div className="tc-sub-title" style={{marginBottom:10}}>⭐ מועדפים</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:10}}>
+        <Reveal style={{marginBottom:24}}>
+          <div className="tc-sub-title" style={{marginBottom:10}}>מועדפים</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:12}}>
             {favModels.map(({b,c,m})=>(
-              <div key={m.id} className="card-sm" style={{padding:'12px 14px',cursor:'pointer',borderRight:`3px solid ${b.color}`,position:'relative',transition:'transform .12s'}}
-                onMouseEnter={e=>e.currentTarget.style.transform='translateY(-2px)'} onMouseLeave={e=>e.currentTarget.style.transform=''}>
-                <button onClick={e=>{e.stopPropagation();onToggleFav(m.id);}} style={{position:'absolute',top:8,left:10,background:'none',border:'none',fontSize:14,cursor:'pointer'}}>⭐</button>
+              <div key={m.id} className="mini-card">
+                <button onClick={e=>{e.stopPropagation();onToggleFav(m.id);}} aria-label="הסר ממועדפים" style={{position:'absolute',top:10,left:12,background:'none',border:'none',cursor:'pointer',display:'flex'}}><Ic n="star" s={16} fill="#f5b301" style={{color:'#f5b301'}}/></button>
                 <div onClick={()=>onNav(b.id,c.id,m.id)}>
-                  <div style={{fontWeight:700,color:'var(--text)',fontSize:12.5,marginBottom:3,paddingLeft:18}}>{m.name}</div>
-                  <div className="tc-meta" style={{marginBottom:4}}>{b.name} · {c.name}</div>
+                  <div className="mini-name" style={{paddingLeft:18}}>{m.name}</div>
+                  <div className="tc-meta" style={{marginBottom:4}}><i className="bdot" style={{background:b.color}}/>{b.name} · {c.name}</div>
                   <div style={{fontSize:11.5,color:b.color,fontWeight:700}}>{m.parts.length} חלקים</div>
                 </div>
               </div>
@@ -217,15 +246,14 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
 
       {/* Recently viewed */}
       {recentModels.length>0&&(
-        <Reveal style={{marginBottom:22}}>
-          <div className="tc-sub-title" style={{marginBottom:10}}>🕐 נצפו לאחרונה</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:10}}>
+        <Reveal style={{marginBottom:24}}>
+          <div className="tc-sub-title" style={{marginBottom:10}}>נצפו לאחרונה</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:12}}>
             {recentModels.map(({b,c,m,ts})=>(
-              <div key={m.id} onClick={()=>onNav(b.id,c.id,m.id)} className="card-sm" style={{padding:'12px 14px',cursor:'pointer',borderRight:`3px solid ${b.color}`,transition:'transform .12s'}}
-                onMouseEnter={e=>e.currentTarget.style.transform='translateY(-2px)'} onMouseLeave={e=>e.currentTarget.style.transform=''}>
+              <div key={m.id} onClick={()=>onNav(b.id,c.id,m.id)} className="mini-card">
                 <div className="tc-meta" style={{marginBottom:4}}>{fmtTime(ts)}</div>
-                <div style={{fontWeight:700,color:'var(--text)',fontSize:12.5,marginBottom:3}}>{m.name}</div>
-                <div className="tc-meta" style={{marginBottom:4}}>{b.name} · {c.name}</div>
+                <div className="mini-name">{m.name}</div>
+                <div className="tc-meta" style={{marginBottom:4}}><i className="bdot" style={{background:b.color}}/>{b.name} · {c.name}</div>
                 <div style={{fontSize:11.5,color:b.color,fontWeight:700}}>{m.parts.length} חלקים</div>
               </div>
             ))}
@@ -234,13 +262,12 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
       )}
 
       {/* Quick stats strip */}
-      <Reveal style={{display:'flex',gap:10,marginBottom:22,flexWrap:'wrap',justifyContent:'center'}}>
-        {[['❄️','דגמים',total],['🔩','חלקים',totalParts.toLocaleString()],['🏷️','מותגים',data.brands.length]].map(([ic,lb,v])=>(
-          <div key={lb} style={{display:'flex',alignItems:'center',gap:7,color:'var(--sub)',fontSize:12.5}}>
-            <span>{ic}</span><strong style={{color:'var(--text)'}}>{v}</strong><span>{lb}</span>
-          </div>
+      <Reveal className="stat-strip">
+        {[['דגמים',total],['חלקים',totalParts.toLocaleString()],['מותגים',visBrands.length]].map(([lb,v])=>(
+          <div key={lb} className="stat-item"><span className="stat-n">{v}</span><span>{lb}</span></div>
         ))}
       </Reveal>
+      <div style={{height:30}}/>
 
       <TechRequestBox loginRole={loginRole}/>
       <TechSiteLink/>
@@ -249,28 +276,29 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
 }
 
 // ══════════ SIDEBAR BRAND ══════════
-// ▲ ▼ buttons used by the sidebar "עריכה" mode (move up / move down)
-function ArrowBtns({onUp,onDown,disUp,disDown,light}){
-  const st=dis=>({width:24,height:24,border:'none',borderRadius:6,cursor:dis?'default':'pointer',fontSize:11,lineHeight:1,padding:0,flexShrink:0,
-    background:light?'rgba(255,255,255,.25)':'var(--card2)',
-    color:dis?(light?'rgba(255,255,255,.4)':'var(--border2)'):(light?'#fff':'var(--text)')});
-  return(
-    <div style={{display:'flex',gap:2,flexShrink:0,margin:'0 4px'}} onClick={e=>e.stopPropagation()}>
-      <button type="button" title="הזז למעלה" disabled={disUp} onClick={e=>{e.stopPropagation();onUp();}} style={st(disUp)}>▲</button>
-      <button type="button" title="הזז למטה" disabled={disDown} onClick={e=>{e.stopPropagation();onDown();}} style={st(disDown)}>▼</button>
-    </div>
-  );
+// כפתורי הזזה ▲▼ (מצב עריכה)
+function MoveBtns({onUp,onDown,first,last,light}){
+  const st=(dis)=>({background:'none',border:'none',cursor:dis?'default':'pointer',opacity:dis?.28:1,fontSize:12,lineHeight:1,padding:'6px 7px',minWidth:30,minHeight:30,color:light?'#fff':'var(--sub)'});
+  return(<span style={{display:'inline-flex',flexShrink:0}} onClick={e=>e.stopPropagation()}>
+    <button aria-label="הזז למעלה" disabled={first} style={st(first)} onClick={e=>{e.stopPropagation();onUp();}}>▲</button>
+    <button aria-label="הזז למטה" disabled={last} style={st(last)} onClick={e=>{e.stopPropagation();onDown();}}>▼</button>
+  </span>);
 }
-function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav,onNav,onAddModel,onDelModel,onAddCat,onEditCat,onDelCat,onAddSubCat,onEditSubCat,onDelSubCat,sidebarFilter:sidebarFilterProp,compareList,onToggleCompare,
-  editMode,brandIndex,brandCount,onMoveBrand,onRenameBrand,onMoveCat,onMoveSub,onMoveModel,onRenameModel}){
-  const edit=!!(editMode&&admin);
-  const sidebarFilter=edit?'':sidebarFilterProp; // in edit mode the full lists are shown so the arrows always move real neighbours
+
+function SidebarBrand({openReq,brand,brandPos,editMode,onMoveBrand,onMoveCat,onMoveSub,onMoveModel,sel,editor,admin,canSeeHidden,favorites,onToggleFav,onNav,onAddModel,onDelModel,onAddCat,onEditCat,onDelCat,onAddSubCat,onEditSubCat,onDelSubCat,sidebarFilter,compareList,onToggleCompare}){
   const[open,setOpen]=useState(false);const[openCats,setOpenCats]=useState({});const[openSubs,setOpenSubs]=useState({});
   const[addingMod,setAddingMod]=useState(null);const[newModName,setNewModName]=useState('');
   const[editCat,setEditCat]=useState(null);const[addingCat,setAddingCat]=useState(false);const[newCatName,setNewCatName]=useState('');
   const[addingSub,setAddingSub]=useState(null);const[newSubName,setNewSubName]=useState('');const[editSub,setEditSub]=useState(null);
-  const[editModel,setEditModel]=useState(null);
-  const modRef=useRef();
+  const modRef=useRef();const wrapRef=useRef(null);
+  // picking a brand tile on the home screen opens that brand here (and folds the others)
+  useEffect(()=>{
+    if(!openReq)return;
+    const mine=openReq.id===brand.id;
+    setOpen(mine);
+    if(mine)setTimeout(()=>{if(wrapRef.current)wrapRef.current.scrollIntoView({behavior:'smooth',block:'nearest'});},340);
+  },[openReq]);
+
   useEffect(()=>{if(sel?.bid===brand.id){setOpen(true);setOpenCats(p=>({...p,[sel.cid]:true}));if(sel.scid)setOpenSubs(p=>({...p,[sel.scid]:true}));}},[sel?.bid,sel?.cid,sel?.scid]);
   useEffect(()=>{
     if(!sidebarFilter)return;
@@ -287,7 +315,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
       });
     }
   },[sidebarFilter]);
-  useEffect(()=>{ if(!edit){setEditCat(null);setEditSub(null);setEditModel(null);setAddingSub(null);} },[edit]);
+
   const toggleCat=id=>setOpenCats(p=>({...p,[id]:!p[id]}));
   const toggleSub=id=>setOpenSubs(p=>({...p,[id]:!p[id]}));
   const allModelNames=brand.categories.flatMap(c=>[...c.models.map(m=>m.name),...(c.subCategories||[]).flatMap(sc=>sc.models.map(m=>m.name))]);
@@ -295,7 +323,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
   const suggestions=newModName.trim().length>=1?allModelNames.filter(n=>n.toLowerCase().includes(newModName.toLowerCase())&&n.toLowerCase()!==newModName.toLowerCase()):[];
   const doAddMod=(cid,scid)=>{const n=newModName.trim();if(!n)return;onAddModel(cid,n,scid);setNewModName('');setAddingMod(null);};
   const startAdd=(cid,scid)=>{setAddingMod(scid?cid+'__'+scid:cid);setNewModName('');setTimeout(()=>modRef.current?.focus(),50);};
-  const miniBtn=(color)=>({background:'none',border:'none',color,cursor:'pointer',fontSize:13,padding:'2px 5px',flexShrink:0});
+
   const renderAddBox=(cid,scid)=>{
     const key=scid?cid+'__'+scid:cid;
     if(addingMod!==key)return null;
@@ -312,7 +340,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
         </div>
         {isDuplicate&&<div style={{fontSize:11,color:'#e53935',fontWeight:'bold'}}>⚠️ דגם בשם זה כבר קיים!</div>}
         {suggestions.length>0&&!isDuplicate&&(
-          <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:6,overflow:'hidden',maxHeight:120,overflowY:'auto'}}>
+          <div style={{background:'#fff',border:'1px solid var(--border)',borderRadius:6,overflow:'hidden',maxHeight:120,overflowY:'auto'}}>
             {suggestions.slice(0,5).map(s=>(
               <div key={s} onClick={()=>setNewModName(s)} style={{padding:'5px 10px',cursor:'pointer',fontSize:12,color:'var(--text)',borderBottom:'1px solid var(--border)'}}
                 onMouseEnter={e=>e.currentTarget.style.background='var(--row2)'} onMouseLeave={e=>e.currentTarget.style.background=''}>🔍 {s}</div>
@@ -322,61 +350,42 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
       </div>
     );
   };
-  const renderModelRow=(m,cid,scid)=>{
-    const inCompare=compareList&&compareList.some(x=>x.id===m.id||x.mid===m.id);
-    const cObj=brand.categories.find(c=>c.id===cid);
-    const fullList=scid?(((cObj?.subCategories||[]).find(s=>s.id===scid))?.models||[]):(cObj?.models||[]);
-    const mi=fullList.findIndex(x=>x.id===m.id);
-    const renaming=edit&&editModel?.id===m.id;
-    const saveName=()=>{const n=editModel.name.trim();if(n&&n!==m.name)onRenameModel(cid,scid,m.id,n);setEditModel(null);};
+
+  const renderModelRow=(m,cid,scid,mi,mlen)=>{
+    const inCompare=compareList&&compareList.some(x=>x.mid===m.id);
     return(
-      <div key={m.id} style={{display:'flex',alignItems:'center',borderBottom:'1px solid var(--border)'}}>
-        {renaming
-          ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px 4px 4px'}}>
-             <input value={editModel.name} autoFocus onChange={e=>setEditModel({id:m.id,name:e.target.value})}
-               onKeyDown={e=>{if(e.key==='Enter')saveName();if(e.key==='Escape')setEditModel(null);}}
-               style={{flex:1,minWidth:0,border:'1px solid var(--border)',borderRadius:4,padding:'4px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
-             <button onClick={saveName} style={{background:brand.color,color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
-             <button onClick={()=>setEditModel(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
-           </div>
-          :<div onClick={()=>onNav(brand.id,cid,m.id,scid)}
-            style={{flex:1,minWidth:0,padding:'8px 10px 8px 26px',cursor:'pointer',fontSize:13,color:sel?.mid===m.id?brand.color:'var(--text)',fontWeight:sel?.mid===m.id?'bold':'normal',background:sel?.mid===m.id?brand.light+'88':'transparent',borderRight:sel?.mid===m.id?`3px solid ${brand.color}`:'3px solid transparent',opacity:m.hidden?0.6:1}}>
-            {m.hidden && <span title="מוסתר מצופים" style={{fontSize:11,marginLeft:4}}>🙈</span>}
-            {m.name}
-            {m.synonyms?.length>0&&<div style={{fontSize:10,color:'var(--sub)',marginTop:2}}>{m.synonyms.join(' | ')}</div>}
-            {sidebarFilter&&(m.synonyms||[]).some(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase()))&&!(m.name.toLowerCase().includes(sidebarFilter.toLowerCase()))&&(
-              <div style={{fontSize:10,color:'#7b1fa2',marginTop:2,fontWeight:'bold'}}>≡ {(m.synonyms||[]).filter(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase())).join(', ')}</div>
-            )}
-          </div>}
-        {edit
-          ?(!renaming&&<>
-              <ArrowBtns onUp={()=>onMoveModel(cid,scid,m.id,-1)} onDown={()=>onMoveModel(cid,scid,m.id,1)} disUp={mi<=0} disDown={mi<0||mi>=fullList.length-1}/>
-              <button onClick={()=>setEditModel({id:m.id,name:m.name})} title="שנה שם" style={miniBtn('var(--sub)')}>✏</button>
-              <button onClick={()=>onDelModel(cid,m.id,scid)} title="העבר לסל מיחזור" style={miniBtn('#e53935')}>🗑</button>
-            </>)
-          :<>
-              {onToggleCompare&&(
-                <button onClick={()=>onToggleCompare(brand.id,cid,m.id)} title={inCompare?'הסר מהשוואה':'הוסף להשוואה'}
-                  style={{background:'none',border:'none',fontSize:14,cursor:'pointer',padding:'0 3px',color:inCompare?'#e65100':'var(--sub)',fontWeight:'bold'}}>
-                  {inCompare?'⊖':'⊕'}
-                </button>
-              )}
-              <button onClick={()=>onToggleFav(m.id)} style={{background:'none',border:'none',fontSize:13,cursor:'pointer',padding:'0 4px'}}>{favorites.has(m.id)?'⭐':'☆'}</button>
-            </>}
+      <div key={m.id} className="sb-model" style={{display:'flex',alignItems:'center',borderBottom:'1px solid var(--border)'}}>
+        <div className={'sb-model-name'+(sel?.mid===m.id?' on':'')} onClick={()=>onNav(brand.id,cid,m.id,scid)}
+          style={{flex:1,padding:'8px 10px 8px 26px',cursor:'pointer',fontSize:13,color:sel?.mid===m.id?brand.color:'var(--text)',fontWeight:sel?.mid===m.id?'bold':'normal',background:sel?.mid===m.id?brand.light+'88':'transparent',borderRight:sel?.mid===m.id?`3px solid ${brand.color}`:'3px solid transparent',opacity:m.hidden?0.6:1}}>
+          {m.hidden && <span title="מוסתר מצופים" style={{fontSize:11,marginLeft:4}}>🙈</span>}
+          {m.name}
+          {m.synonyms?.length>0&&<div style={{fontSize:10,color:'var(--sub)',marginTop:2}}>{m.synonyms.join(' | ')}</div>}
+          {sidebarFilter&&(m.synonyms||[]).some(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase()))&&!(m.name.toLowerCase().includes(sidebarFilter.toLowerCase()))&&(
+            <div style={{fontSize:10,color:'#7b1fa2',marginTop:2,fontWeight:'bold'}}>≡ {(m.synonyms||[]).filter(s=>s.toLowerCase().includes(sidebarFilter.toLowerCase())).join(', ')}</div>
+          )}
+        </div>
+        {onToggleCompare&&(
+          <button onClick={()=>onToggleCompare(brand.id,cid,m.id)} title={inCompare?'הסר מהשוואה':'הוסף להשוואה'}
+            style={{background:'none',border:'none',fontSize:14,cursor:'pointer',padding:'0 3px',color:inCompare?'var(--orange)':'var(--sub)',display:'flex'}}>
+            <Ic n={inCompare?'minuscirc':'pluscirc'} s={17}/>
+          </button>
+        )}
+        <button onClick={()=>onToggleFav(m.id)} title={favorites.has(m.id)?'הסר ממועדפים':'הוסף למועדפים'} aria-label={favorites.has(m.id)?'הסר ממועדפים':'הוסף למועדפים'} style={{background:'none',border:'none',cursor:'pointer',padding:'0 5px',display:'flex'}}><Ic n="star" s={16} fill={favorites.has(m.id)?'#f5b301':'none'} style={{color:favorites.has(m.id)?'#f5b301':'var(--sub)'}}/></button>
+        {admin&&editMode&&!sidebarFilter&&<MoveBtns first={mi===0} last={mi===mlen-1} onUp={()=>onMoveModel(cid,scid,m.id,-1)} onDown={()=>onMoveModel(cid,scid,m.id,1)}/>}
+        {admin&&editMode&&<button onClick={()=>onDelModel(cid,m.id,scid)} aria-label="העבר לסל המחזור" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:15,padding:'4px 10px',minHeight:34}}>🗑</button>}
       </div>
     );
   };
-  const hdrBtn={background:'rgba(255,255,255,.25)',border:'none',color:'#fff',borderRadius:6,width:24,height:24,cursor:'pointer',fontSize:12,padding:0,flexShrink:0};
+
   return(
-    <div style={{borderBottom:'1px solid var(--border)'}}>
-      <div onClick={()=>setOpen(v=>!v)} style={{padding:'11px 14px',background:brand.color,color:'#fff',display:'flex',alignItems:'center',cursor:'pointer',userSelect:'none',gap:6}}>
-        {edit&&<ArrowBtns light onUp={()=>onMoveBrand(-1)} onDown={()=>onMoveBrand(1)} disUp={brandIndex<=0} disDown={brandIndex>=brandCount-1}/>}
+    <div className="sb-brand" ref={wrapRef} style={{borderBottom:'1px solid var(--border)'}}>
+      <div className="sb-head" onClick={()=>setOpen(v=>!v)} style={{padding:'11px 14px',background:brand.color,color:'#fff',display:'flex',alignItems:'center',cursor:'pointer',userSelect:'none',gap:6}}>
         <span style={{flex:1,fontWeight:'bold',fontSize:14}}>{brand.name}</span>
-        {edit&&<button type="button" title="שנה שם מותג" onClick={e=>{e.stopPropagation();onRenameBrand();}} style={hdrBtn}>✏</button>}
         {brand.hidden && <span title="מותג מוסתר מצופים" style={{fontSize:11,opacity:.9}}>🙈</span>}
-        <span style={{fontSize:11,opacity:.8}}>{open?'▲':'▼'}</span>
+        {admin&&editMode&&brandPos&&<MoveBtns light first={brandPos.first} last={brandPos.last} onUp={()=>onMoveBrand(-1)} onDown={()=>onMoveBrand(1)}/>}
+        <span style={{display:'flex',opacity:.85}}><Ic n={open?'chevu':'chevd'} s={16}/></span>
       </div>
-      {open&&<>
+      {open&&<div className="sb-body">
         {brand.categories.map((c,ci)=>{
           const q=sidebarFilter?sidebarFilter.toLowerCase():'';
           const mm=m=>!q||m.name.toLowerCase().includes(q)||(m.synonyms||[]).some(s=>s.toLowerCase().includes(q));
@@ -386,33 +395,34 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
           if(sidebarFilter&&!visibleModels.length&&!visibleSubs.length)return null;
           return(
             <div key={c.id}>
-              <div style={{display:'flex',alignItems:'center',background:'rgba(127,140,165,.14)',borderBottom:'1px solid var(--border)',minHeight:36}}>
-                {edit&&editCat?.id!==c.id&&<ArrowBtns onUp={()=>onMoveCat(c.id,-1)} onDown={()=>onMoveCat(c.id,1)} disUp={ci===0} disDown={ci===brand.categories.length-1}/>}
-                {editCat?.id===c.id&&edit
+              <div className="sb-cat" style={{display:'flex',alignItems:'center',background:'rgba(127,140,165,.14)',borderBottom:'1px solid var(--border)',minHeight:38}}>
+                {editCat?.id===c.id&&admin
                   ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px'}}>
                      <input value={editCat.name} autoFocus onChange={e=>setEditCat({id:c.id,name:e.target.value})}
                        onKeyDown={e=>{if(e.key==='Enter'){onEditCat(c.id,editCat.name);setEditCat(null);}if(e.key==='Escape')setEditCat(null);}}
-                       style={{flex:1,minWidth:0,border:'1px solid var(--border)',borderRadius:4,padding:'3px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
+                       style={{flex:1,border:'1px solid var(--border)',borderRadius:4,padding:'3px 6px',fontSize:12,color:'var(--inp)',background:'var(--ibg)'}}/>
                      <button onClick={()=>{onEditCat(c.id,editCat.name);setEditCat(null);}} style={{background:brand.color,color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
                      <button onClick={()=>setEditCat(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
                    </div>
-                  :<div onClick={()=>toggleCat(c.id)} style={{flex:1,minWidth:0,padding:'8px 14px 8px 8px',paddingRight:edit?6:20,cursor:'pointer',color:'var(--sub)',fontSize:13,userSelect:'none',display:'flex',alignItems:'center'}}>
-                     <span style={{flex:1}}>{c.name}</span><span style={{fontSize:10}}>{openCats[c.id]?'▲':'▼'}</span>
+                  :<div onClick={()=>toggleCat(c.id)} style={{flex:1,padding:'8px 14px 8px 20px',cursor:'pointer',color:'var(--sub)',fontSize:13,userSelect:'none',display:'flex',alignItems:'center'}}>
+                     <span style={{flex:1,fontWeight:600,color:'var(--text)'}}>{c.name}</span><span style={{display:'flex'}}><Ic n={openCats[c.id]?'chevu':'chevd'} s={15}/></span>
                    </div>
                 }
-                {editor&&editCat?.id!==c.id&&(
-                  <div style={{display:'flex',flexShrink:0,paddingLeft:4}}>
+                {admin&&editMode&&editCat?.id!==c.id&&(
+                  <div style={{display:'flex',flexShrink:0,paddingLeft:4,alignItems:'center'}}>
+                    {!sidebarFilter&&<MoveBtns first={ci===0} last={ci===brand.categories.length-1} onUp={()=>onMoveCat(c.id,-1)} onDown={()=>onMoveCat(c.id,1)}/>}
                     <button onClick={e=>{e.stopPropagation();startAdd(c.id,null);}} title="הוסף דגם" style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:20,fontWeight:'bold',padding:'2px 6px',lineHeight:1}}>+</button>
-                    {edit&&<>
-                      <button onClick={e=>{e.stopPropagation();setAddingSub(c.id);setNewSubName('');}} title="הוסף תת-קטגוריה" style={{background:'none',border:'none',color:'#7b1fa2',cursor:'pointer',fontSize:14,padding:'2px 4px'}}>📂</button>
-                      <button onClick={e=>{e.stopPropagation();setEditCat({id:c.id,name:c.name});}} title="שנה שם" style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:13,padding:'2px 4px'}}>✏</button>
-                      <button onClick={e=>{e.stopPropagation();onDelCat(c.id);}} title="העבר לסל מיחזור" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:13,padding:'2px 5px'}}>🗑</button>
-                    </>}
+                    <button onClick={e=>{e.stopPropagation();setAddingSub(c.id);setNewSubName('');}} title="הוסף תת-קטגוריה" style={{background:'none',border:'none',color:'#7b1fa2',cursor:'pointer',fontSize:14,padding:'2px 4px'}}>📂</button>
+                    <button onClick={e=>{e.stopPropagation();setEditCat({id:c.id,name:c.name});}} style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:13,padding:'2px 4px'}}>✏</button>
+                    <button onClick={e=>{e.stopPropagation();onDelCat(c.id);}} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:13,padding:'2px 5px'}}>🗑</button>
                   </div>
                 )}
+                {editor&&!admin&&editMode&&editCat?.id!==c.id&&(
+                  <button onClick={e=>{e.stopPropagation();startAdd(c.id,null);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:20,fontWeight:'bold',padding:'2px 8px',lineHeight:1}}>+</button>
+                )}
               </div>
-              {edit&&addingSub===c.id&&(
-                <div style={{padding:'6px 10px',background:'var(--row2)',display:'flex',gap:6,borderBottom:'1px solid var(--border)'}}>
+              {admin&&addingSub===c.id&&(
+                <div style={{padding:'6px 10px',background:'#f3e5f5',display:'flex',gap:6,borderBottom:'1px solid var(--border)'}}>
                   <input value={newSubName} autoFocus onChange={e=>setNewSubName(e.target.value)}
                     onKeyDown={e=>{if(e.key==='Enter'&&newSubName.trim()){onAddSubCat(c.id,newSubName.trim());setNewSubName('');setAddingSub(null);}if(e.key==='Escape')setAddingSub(null);}}
                     placeholder="שם תת-קטגוריה..."
@@ -423,41 +433,41 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
               )}
               {(openCats[c.id]||sidebarFilter)&&<>
                 {renderAddBox(c.id,null)}
-                {visibleModels.map(m=>renderModelRow(m,c.id,null))}
+                {visibleModels.map((m,mi)=>renderModelRow(m,c.id,null,mi,visibleModels.length))}
                 {!visibleModels.length&&!sidebarFilter&&!subCats.length&&<div style={{padding:'7px 26px',color:'var(--sub)',fontSize:12}}>אין דגמים</div>}
-                {(sidebarFilter?visibleSubs:subCats).map(sc=>{
+                {(sidebarFilter?visibleSubs:subCats).map((sc,si)=>{
                   const scModels=(sidebarFilter?sc.models.filter(mm):sc.models).filter(m=>canSeeHidden||!m.hidden);
                   if(sidebarFilter&&!scModels.length)return null;
-                  const si=subCats.findIndex(x=>x.id===sc.id);
                   return(
                     <div key={sc.id}>
-                      <div style={{display:'flex',alignItems:'center',background:'rgba(123,31,162,.07)',borderBottom:'1px solid var(--border)',minHeight:32,paddingRight:edit?4:12}}>
-                        {edit&&editSub?.id!==sc.id&&<ArrowBtns onUp={()=>onMoveSub(c.id,sc.id,-1)} onDown={()=>onMoveSub(c.id,sc.id,1)} disUp={si<=0} disDown={si>=subCats.length-1}/>}
-                        {editSub?.id===sc.id&&edit
+                      <div style={{display:'flex',alignItems:'center',background:'#f3e5f511',borderBottom:'1px solid var(--border)',minHeight:32,paddingRight:12}}>
+                        {editSub?.id===sc.id&&admin
                           ?<div style={{flex:1,display:'flex',gap:4,padding:'4px 8px'}}>
                              <input value={editSub.name} autoFocus onChange={e=>setEditSub({id:sc.id,name:e.target.value})}
                                onKeyDown={e=>{if(e.key==='Enter'){onEditSubCat(c.id,sc.id,editSub.name);setEditSub(null);}if(e.key==='Escape')setEditSub(null);}}
-                               style={{flex:1,minWidth:0,border:'1px solid #ce93d8',borderRadius:4,padding:'3px 6px',fontSize:11,color:'var(--inp)',background:'var(--ibg)'}}/>
+                               style={{flex:1,border:'1px solid #ce93d8',borderRadius:4,padding:'3px 6px',fontSize:11,color:'var(--inp)',background:'var(--ibg)'}}/>
                              <button onClick={()=>{onEditSubCat(c.id,sc.id,editSub.name);setEditSub(null);}} style={{background:'#7b1fa2',color:'#fff',border:'none',borderRadius:4,padding:'2px 8px',cursor:'pointer',fontSize:11}}>✓</button>
                              <button onClick={()=>setEditSub(null)} style={{background:'var(--border)',border:'none',borderRadius:4,padding:'2px 6px',cursor:'pointer',fontSize:11,color:'var(--text)'}}>✕</button>
                            </div>
-                          :<div onClick={()=>toggleSub(sc.id)} style={{flex:1,minWidth:0,padding:'6px 8px 6px 20px',cursor:'pointer',color:'#7b1fa2',fontSize:12,userSelect:'none',display:'flex',alignItems:'center',gap:4}}>
+                          :<div onClick={()=>toggleSub(sc.id)} style={{flex:1,padding:'6px 8px 6px 20px',cursor:'pointer',color:'#7b1fa2',fontSize:12,userSelect:'none',display:'flex',alignItems:'center',gap:4}}>
                              <span>📂</span><span style={{flex:1,fontWeight:'600'}}>{sc.name}</span><span style={{fontSize:10}}>{openSubs[sc.id]?'▲':'▼'}</span>
                            </div>
                         }
-                        {editor&&editSub?.id!==sc.id&&(
-                          <div style={{display:'flex',flexShrink:0,paddingLeft:4}}>
-                            <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} title="הוסף דגם" style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 5px',lineHeight:1}}>+</button>
-                            {edit&&<>
-                              <button onClick={e=>{e.stopPropagation();setEditSub({id:sc.id,name:sc.name});}} title="שנה שם" style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:12,padding:'2px 4px'}}>✏</button>
-                              <button onClick={e=>{e.stopPropagation();onDelSubCat(c.id,sc.id);}} title="העבר לסל מיחזור" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:12,padding:'2px 5px'}}>🗑</button>
-                            </>}
+                        {admin&&editMode&&editSub?.id!==sc.id&&(
+                          <div style={{display:'flex',flexShrink:0,paddingLeft:4,alignItems:'center'}}>
+                            {!sidebarFilter&&<MoveBtns first={si===0} last={si===subCats.length-1} onUp={()=>onMoveSub(c.id,sc.id,-1)} onDown={()=>onMoveSub(c.id,sc.id,1)}/>}
+                            <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 5px',lineHeight:1}}>+</button>
+                            <button onClick={e=>{e.stopPropagation();setEditSub({id:sc.id,name:sc.name});}} style={{background:'none',border:'none',color:'var(--sub)',cursor:'pointer',fontSize:12,padding:'2px 4px'}}>✏</button>
+                            <button onClick={e=>{e.stopPropagation();onDelSubCat(c.id,sc.id);}} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:12,padding:'2px 5px'}}>🗑</button>
                           </div>
+                        )}
+                        {editor&&!admin&&editMode&&editSub?.id!==sc.id&&(
+                          <button onClick={e=>{e.stopPropagation();startAdd(c.id,sc.id);}} style={{background:'none',border:'none',color:brand.color,cursor:'pointer',fontSize:18,fontWeight:'bold',padding:'2px 8px',lineHeight:1}}>+</button>
                         )}
                       </div>
                       {(openSubs[sc.id]||sidebarFilter)&&<>
                         {renderAddBox(c.id,sc.id)}
-                        {scModels.map(m=>renderModelRow(m,c.id,sc.id))}
+                        {scModels.map((m,mi)=>renderModelRow(m,c.id,sc.id,mi,scModels.length))}
                         {!scModels.length&&!sidebarFilter&&<div style={{padding:'7px 36px',color:'var(--sub)',fontSize:11}}>אין דגמים</div>}
                       </>}
                     </div>
@@ -467,7 +477,7 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
             </div>
           );
         })}
-        {admin&&(addingCat
+        {admin&&editMode&&(addingCat
           ?<div style={{padding:'6px 10px',background:'var(--row2)',display:'flex',gap:6}}>
              <input value={newCatName} autoFocus onChange={e=>setNewCatName(e.target.value)}
                onKeyDown={e=>{if(e.key==='Enter'&&newCatName.trim()){onAddCat(newCatName.trim());setNewCatName('');setAddingCat(false);}if(e.key==='Escape')setAddingCat(false);}}
@@ -477,10 +487,12 @@ function SidebarBrand({brand,sel,editor,admin,canSeeHidden,favorites,onToggleFav
            </div>
           :<button onClick={()=>setAddingCat(true)} style={{width:'100%',padding:'8px',background:'none',border:'none',borderTop:'1px dashed var(--border)',color:brand.color,cursor:'pointer',fontSize:12,fontWeight:'bold'}}>+ הוסף קטגוריה</button>
         )}
-      </>}
+      </div>}
     </div>
   );
 }
+
+
 // ══════════ CART PANEL ══════════
 function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
   const[colSel,setColSel]=useState(new Set(waDefaults));
@@ -506,7 +518,7 @@ function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
             ))}
           </div>
           <div style={{marginBottom:12}}>
-            <div style={{fontWeight:'bold',fontSize:12,color:'var(--sub)',marginBottom:8}}>עמודות לשליחה בווצאפ:</div>
+            <div style={{fontWeight:'bold',fontSize:12,color:'var(--sub)',marginBottom:8}}>עמודות לשליחה בוואטסאפ:</div>
             <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
               {allCols.map(c=>{const on=colSel.has(c.id);return(
                 <div key={c.id} onClick={()=>setColSel(p=>{const n=new Set(p);on?n.delete(c.id):n.add(c.id);return n;})}
@@ -518,7 +530,7 @@ function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
           </div>
           <div style={{display:'flex',gap:8}}>
             <button onClick={exportCartPDF} style={{flex:1,...BPr('#546e7a')}}>🖨️ PDF</button>
-            <button onClick={sendCartWA} style={{flex:1,...BPr('#25D366')}}>📱 ווצאפ</button>
+            <button onClick={sendCartWA} style={{flex:1,...BPr('#25D366')}}>📱 וואטסאפ</button>
             <button onClick={onClear} style={{...sB('#e53935'),padding:'10px 14px'}}>נקה</button>
           </div>
         </>
@@ -553,6 +565,8 @@ function NotificationsPanel({missingAlerts,reports,techRequests,alerts,data,onNa
   const unresolvedTech=techRequests.filter(r=>!r.resolved);
 
   const[tab,setTab]=useState(initialTab||'missing');
+  const[af,setAf]=useState('');
+  const[aq,setAq]=useState('');
   const tabs=[
     ['missing',`⚠️ שדות חסרים (${activeMissing.length}${dismissedCount>0?` / ${missingAlerts.length}` :''})`],
     ['reports',`🔴 שגיאות (${unresolved.length})`],
@@ -634,17 +648,29 @@ function NotificationsPanel({missingAlerts,reports,techRequests,alerts,data,onNa
           ))}
         </div>
       )}
-      {tab==='activity'&&(
-        <div style={{maxHeight:'55vh',overflowY:'auto'}}>
-          {!alerts.length&&<div style={{textAlign:'center',color:'var(--sub)',padding:30}}>אין פעולות עדיין</div>}
-          {alerts.map((a,i)=>(
-            <div key={a.id||i} style={{display:'flex',gap:10,padding:'9px 12px',borderRadius:8,background:a.type==='delete'?'#ffebee':'#e8f5e9',marginBottom:6,alignItems:'center'}}>
-              <span style={{fontSize:16,flexShrink:0}}>{a.type==='delete'?'🗑':'➕'}</span>
-              <div style={{flex:1}}><div style={{fontSize:13,color:'var(--text)',fontWeight:'500'}}>{a.text}</div><div style={{fontSize:11,color:'var(--sub)'}}>{a.ts} · {a.actor||'?'}</div></div>
-            </div>
-          ))}
-        </div>
-      )}
+      {tab==='activity'&&(()=>{
+        const ICON={delete:'🗑',add:'➕',edit:'✏️',user:'👤',backup:'💾'}, COL={delete:'var(--red-bg)',user:'var(--orange-bg)'};
+        const actors=[...new Set(alerts.map(a=>a.actor).filter(Boolean))];
+        const shown=alerts.filter(a=>(!af||a.actor===af)&&(!aq||(a.text||'').includes(aq)));
+        return(
+        <div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8,alignItems:'center'}}>
+            <input value={aq} onChange={e=>setAq(e.target.value)} placeholder="חיפוש בפעולות…" style={{flex:'1 1 140px',minWidth:120,padding:'7px 10px',borderRadius:10,border:'1px solid var(--border2)',background:'var(--card)',color:'var(--text)',fontFamily:'inherit',fontSize:13}}/>
+            {actors.length>1&&<>
+              <button className={'btn btn-sm '+(!af?'btn-primary':'btn-secondary')} onClick={()=>setAf('')}>הכל</button>
+              {actors.map(x=><button key={x} className={'btn btn-sm '+(af===x?'btn-primary':'btn-secondary')} onClick={()=>setAf(x)}>{x}</button>)}
+            </>}
+          </div>
+          <div style={{maxHeight:'50vh',overflowY:'auto'}}>
+            {!shown.length&&<div style={{textAlign:'center',color:'var(--sub)',padding:30}}>{alerts.length?'אין פעולות מתאימות':'אין פעולות עדיין'}</div>}
+            {shown.map((a,i)=>(
+              <div key={a.id||i} style={{display:'flex',gap:10,padding:'9px 12px',borderRadius:10,background:COL[a.type]||'var(--card2)',border:'1px solid var(--border)',marginBottom:6,alignItems:'center'}}>
+                <span style={{fontSize:16,flexShrink:0}}>{ICON[a.type]||'•'}</span>
+                <div style={{flex:1}}><div style={{fontSize:13,color:'var(--text)',fontWeight:'500'}}>{a.text}</div><div style={{fontSize:11,color:'var(--sub)'}}>{a.ts} · {a.actor||'?'}</div></div>
+              </div>
+            ))}
+          </div>
+        </div>);})()}
       {tab==='dupes'&&(
         <div style={{maxHeight:'55vh',overflowY:'auto'}}>
           {!duplicateNames.length&&<div style={{textAlign:'center',color:'#4caf50',padding:30,fontSize:14}}>✅ אין דגמים עם שם זהה!</div>}
@@ -668,5 +694,78 @@ function NotificationsPanel({missingAlerts,reports,techRequests,alerts,data,onNa
       )}
       <button onClick={onClose} style={{width:'100%',marginTop:14,...BST}}>סגור</button>
     </Modal>
+  );
+}
+
+
+// ══════════ PHONE MOCK — decorative 3D phone on the login screen; follows the cursor ══════════
+function PhoneMock(){
+  const dev=useRef(null);
+  useEffect(()=>{
+    const el=dev.current;if(!el)return;
+    const REST={y:-10,x:4};
+    const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let ty=REST.y,tx=REST.x,cy=ty,cx=tx,raf=0;
+    const apply=()=>{
+      el.style.transform=`rotateY(${cy.toFixed(2)}deg) rotateX(${cx.toFixed(2)}deg)`;
+      el.style.setProperty('--gx',(50+cy*1.1)+'%');
+      el.style.setProperty('--gy',(30-cx*2.2)+'%');
+    };
+    const loop=()=>{
+      cy+=(ty-cy)*.085;cx+=(tx-cx)*.085;apply();
+      if(Math.abs(ty-cy)>.02||Math.abs(tx-cx)>.02)raf=requestAnimationFrame(loop);else raf=0;
+    };
+    const wake=()=>{if(!raf)raf=requestAnimationFrame(loop);};
+    const onMove=e=>{
+      const r=el.getBoundingClientRect();
+      const nx=Math.max(-1,Math.min(1,(e.clientX-(r.left+r.width/2))/(window.innerWidth*.45)));
+      const ny=Math.max(-1,Math.min(1,(e.clientY-(r.top+r.height/2))/(window.innerHeight*.45)));
+      ty=nx*32;          // turn toward the cursor
+      tx=-ny*22;         // tilt toward the cursor
+      wake();
+    };
+    const onLeave=()=>{ty=REST.y;tx=REST.x;wake();};
+    apply();
+    if(reduce)return;
+    window.addEventListener('pointermove',onMove,{passive:true});
+    document.documentElement.addEventListener('mouseleave',onLeave);
+    return()=>{window.removeEventListener('pointermove',onMove);document.documentElement.removeEventListener('mouseleave',onLeave);if(raf)cancelAnimationFrame(raf);};
+  },[]);
+  const MODEL='GMV-160WL\\C-X';
+  const parts=[
+    ['כרטיס מדחס ZQ3316D','30223000038','52001014143','0s',true],
+    ['חיישן','322101002','52001009460','.25s',false],
+    ['מנוע מאוורר','1570410001301','52001014088','.5s',false]
+  ];
+  return(
+    <div className="pm-wrap" aria-hidden="true">
+      <div className="pm-halo"/>
+      <div className="pm-float" style={{transformStyle:'preserve-3d'}}>
+        <div className="pm-dev" ref={dev}>
+          <div className="pm-chip" style={{left:-128,top:140,'--cz':'90px'}}><span>מק"ט תדיראן</span><b>52001014143</b></div>
+          <div className="pm-chip" style={{right:-132,top:310,'--cz':'120px'}}><span>מק"ט יצרן</span><b>1570410001301</b></div>
+          <div className="pm-body"><div className="pm-screen">
+            <div className="pm-top"><span className="pm-mark"><Ic n="mark" s={16} sw={1.8}/></span>חלקי חילוף</div>
+            <div className="pm-search"><span style={{color:'#8a99b5',display:'flex'}}><Ic n="search" s={17}/></span><span className="pm-q">{MODEL}</span></div>
+            <div className="pm-model"><b>{MODEL}</b><span>3 חלקים</span></div>
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              {parts.map(([n,mfg,tad,d,sel])=>(
+                <div key={tad} className={'pm-row'+(sel?' sel':'')} style={{'--pd':d}}>
+                  <span className="pm-n">{n}</span>
+                  <div className="pm-nums">
+                    <div><i>מק"ט יצרן</i><b className="pm-c">{mfg}</b></div>
+                    <div><i>מק"ט תדיראן</i><b className="pm-c">{tad}</b></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="pm-sent"><Ic n="checkc" s={18} sw={1.9}/><span>נשלח</span></div>
+            <div className="pm-sheet"><div className="t">נבחר חלק אחד</div>
+              <div className="pm-btn wa"><Ic n="send" s={16}/>שלח בוואטסאפ</div>
+              <div className="pm-btn"><Ic n="cart" s={16}/>הוסף לסל</div></div>
+          </div></div>
+        </div>
+      </div>
+    </div>
   );
 }

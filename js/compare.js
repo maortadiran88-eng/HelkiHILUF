@@ -17,7 +17,7 @@ function CompareModelCard({b,c,m,onRemove}){
           <button onClick={()=>onRemove(m.id)} title="הסר מההשוואה"
             style={{background:'none',border:'none',color:'var(--red)',cursor:'pointer',fontSize:15,padding:0,marginRight:'auto',lineHeight:1}}>✕</button>
         </div>
-        <div style={{fontSize:16,fontWeight:'bold',color:'var(--text)',marginBottom:4}}>◈ {m.name}</div>
+        <div style={{fontSize:16,fontWeight:'bold',color:'var(--text)',marginBottom:4}}><Ic n="mark" s={17} sw={1.8} style={{display:'inline-block',verticalAlign:'-3px',marginLeft:7,color:'var(--cyan)'}}/>{m.name}</div>
         {m.synonyms?.length>0 && (
           <div style={{fontSize:11,color:'var(--sub)',marginBottom:2}}>שמות נרדפים: {m.synonyms.join(' | ')}</div>
         )}
@@ -35,7 +35,7 @@ function CompareModelCard({b,c,m,onRemove}){
       {images.length>0 && (
         <div style={{display:'flex',gap:6,overflowX:'auto',padding:'10px 12px 0',flexShrink:0}}>
           {images.map((img,i)=>(
-            <img key={i} src={img} style={{height:70,borderRadius:8,border:'1px solid var(--border)',objectFit:'cover',flexShrink:0}}/>
+            <img key={i} alt="שרטוט" loading="lazy" src={img} style={{height:70,borderRadius:8,border:'1px solid var(--border)',objectFit:'cover',flexShrink:0}}/>
           ))}
         </div>
       )}

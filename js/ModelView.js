@@ -1,8 +1,8 @@
 function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onToggleFav,loginRole,
   onUpdate,onRenameModel,onAddPart,onDelPart,onCell,onColName,onMoveCol,onAddCol,onDelCol,onPaste,
-  onImgUpload,onDelImg,onImgUrl,onOpenImg,onMove,onDuplicate,onCopyPartsFrom,
+  onImgUpload,onDelImg,onImgUrl,onOpenImg,onMove,onDuplicate,onCopyPartsFrom,onCopySelectedTo,
   onAddToCart,onReport,waDefaults,partsDisclaimer,onUpdateDisclaimer,
-  reviewApprovals,onReviewApprovalsChange}) {
+  reviewApprovals,onReviewApprovalsChange,onOpenCompare,onOpenCart,compareCount,cartCount}) {
 
   const [synIn,       setSynIn]       = useState(model.synonyms?.join(', ')||'');
   const [editSyn,     setEditSyn]     = useState(false);
@@ -15,6 +15,9 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
   const [pasteText,   setPasteText]   = useState('');
   const [showMove,    setShowMove]    = useState(false);
   const [showCopy,    setShowCopy]    = useState(false);
+  const [showCopySel, setShowCopySel] = useState(false);
+  const [showBulk,    setShowBulk]    = useState(false);
+  const [moveMode,    setMoveMode]    = useState(false);
   const [selRows,     setSelRows]     = useState(new Set());
   const [showWaEditor,setShowWaEditor]= useState(false);
   const [showReport,  setShowReport]  = useState(false);
@@ -24,6 +27,11 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
   const [reviewMode,  setReviewMode]  = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [showHiddenParts, setShowHiddenParts] = useState(false);
+  const [partsView, setPartsView] = useState(()=>{
+    try{const v=localStorage.getItem('ac_partsview');if(v==='list'||v==='cards')return v;}catch(e){}
+    return (viewer||(typeof window!=='undefined'&&window.innerWidth<720))?'cards':'list';
+  });
+  const changeView = v => { setPartsView(v); try{localStorage.setItem('ac_partsview',v);}catch(e){} };
   const firstHiRef = useRef(null);
   const q      = hq.trim().toLowerCase();
   const images = model.images || [];
@@ -78,6 +86,26 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
   };
   const toggleRow  = id => setSelRows(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;});
   const clearRows  = ()  => setSelRows(new Set());
+  // ── פעולות על חלקים נבחרים (עורכים) ──
+  const bulkSet = (patch, label) => {
+    const n = selRows.size; onUpdate({parts: model.parts.map(p => selRows.has(p.id) ? {...p, ...patch} : p)});
+    setShowBulk(false); clearRows(); alert('✅ ' + label + ' (' + n + ' חלקים). אפשר לבטל עם ↶');
+    window.__activity && window.__activity('edit', label + ': ' + n + ' חלקים בדגם ' + model.name + ' (' + brand.name + ')');
+  };
+  const bulkDelete = () => {
+    const n = selRows.size;
+    if (!confirm('למחוק ' + n + ' חלקים מהדגם "' + model.name + '"?\nאפשר לבטל מיד עם ↶ (תפריט ⋮ ← ביטול פעולה אחרונה, או Ctrl+Z).')) return;
+    onUpdate({parts: model.parts.filter(p => !selRows.has(p.id))});
+    setShowBulk(false); clearRows(); alert('נמחקו ' + n + ' חלקים. אפשר לבטל עם ↶');
+    window.__activity && window.__activity('delete', 'נמחקו ' + n + ' חלקים מהדגם ' + model.name + ' (' + brand.name + ')');
+  };
+  const bulkDuplicate = () => {
+    const n = selRows.size, out = [];
+    model.parts.forEach(p => { out.push(p); if (selRows.has(p.id)) out.push({...p, id: gid(), values: {...p.values}}); });
+    onUpdate({parts: out}); setShowBulk(false); clearRows(); alert('✅ שוכפלו ' + n + ' שורות');
+    window.__activity && window.__activity('add', 'שוכפלו ' + n + ' חלקים בדגם ' + model.name + ' (' + brand.name + ')');
+  };
+  const bulkMoveStart = () => { setShowBulk(false); setMoveMode(true); setShowCopySel(true); };
   const moveRow = (id, dir) => {
     const disp = filtered;
     const idx = disp.findIndex(p=>p.id===id);
@@ -154,7 +182,13 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
 
   const shareLink = () => {
     const url = window.location.href.split('?')[0]+`?b=${brand.id}&c=${cat.id}&m=${model.id}`;
-    navigator.clipboard?.writeText(url).then(()=>alert('✅ קישור הועתק')).catch(()=>alert('קישור:\n'+url));
+    const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+      .then(()=>alert('✅ קישור הועתק')).catch(()=>alert('קישור:\n'+url));
+    // בנייד: תפריט השיתוף של המכשיר (וואטסאפ, SMS ועוד); אחרת העתקה ללוח
+    if (navigator.share && window.matchMedia && matchMedia('(pointer:coarse)').matches) {
+      navigator.share({title:`${brand.name} ${model.name}`, text:`${brand.name} ${model.name} — קטלוג חלקי חילוף`, url})
+        .catch(err => { if (!err || err.name !== 'AbortError') copy(); });
+    } else copy();
   };
 
   // ── Quick (mobile) mode ──
@@ -165,7 +199,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
       <div style={{maxWidth:600,margin:'0 auto'}}>
         <div style={{background:brand.color,color:'#fff',borderRadius:14,padding:'14px 16px',marginBottom:12,display:'flex',alignItems:'center',gap:10}}>
           <div style={{flex:1}}>
-            <div style={{fontWeight:800,fontSize:16}}>◈ {model.name}</div>
+            <div style={{fontWeight:800,fontSize:16}}><Ic n="mark" s={22} sw={1.8} style={{display:'inline-block',verticalAlign:'-4px',marginLeft:10,color:'var(--cyan)'}}/>{model.name}</div>
             <div style={{fontSize:12,opacity:.85}}>{cat.name} · {model.parts.length} חלקים</div>
           </div>
           <button onClick={()=>setQuickMode(false)} style={{background:'rgba(255,255,255,.25)',border:'none',color:'#fff',borderRadius:9,padding:'8px 14px',cursor:'pointer',fontSize:12.5,fontWeight:700}}>📋 תצוגה מלאה</button>
@@ -195,7 +229,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                   <span style={{color:'var(--sub)',marginLeft:10}}>{col.name}:</span>
                   <span style={{display:'flex',alignItems:'center',gap:6}}>
                     <span style={{fontWeight:700,color:p.discontinued?'var(--red)':pn?'var(--primary)':'var(--text)',textDecoration:p.discontinued?'line-through':'',fontFamily:pn?'monospace':'inherit'}}>{v}</span>
-                    {pn && <button onClick={e=>{e.stopPropagation();copyVal(v,ckey);}} style={{background:'none',border:'none',cursor:'pointer',fontSize:15,color:copiedId===ckey?'var(--green)':'var(--sub)',padding:'4px'}}>{copiedId===ckey?'✓':'📋'}</button>}
+                    {pn && <button onClick={e=>{e.stopPropagation();copyVal(v,ckey);}} style={{background:'none',border:'none',cursor:'pointer',fontSize:15,color:copiedId===ckey?'var(--green)':'var(--sub)',padding:'4px'}}>{copiedId===ckey?<Ic n="check" s={14} sw={2}/>:<Ic n="copy" s={14}/>}</button>}
                   </span>
                 </div>
               );})}
@@ -204,9 +238,11 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
           ))}
         </div>
         {selRows.size>0 && (
-          <div style={{position:'fixed',bottom:16,right:16,left:16,zIndex:100,background:'#25D366',borderRadius:16,padding:'14px 18px',display:'flex',alignItems:'center',gap:10,boxShadow:'0 6px 20px rgba(0,0,0,.3)'}}>
+          <div className="sel-bar" style={{position:'fixed',bottom:16,right:16,left:16,zIndex:100,background:'#25D366',borderRadius:16,padding:'14px 18px',display:'flex',alignItems:'center',gap:10,boxShadow:'0 6px 20px rgba(0,0,0,.3)'}}>
             <span style={{color:'#fff',fontWeight:700,flex:1}}>✓ {selRows.size} נבחרו</span>
             <button onClick={()=>setShowWaEditor(true)} style={{background:'#fff',border:'none',borderRadius:9,padding:'9px 18px',cursor:'pointer',fontWeight:700,color:'#25D366',fontSize:13.5}}>📱 שלח</button>
+            <button onClick={()=>{selRows.forEach(pid=>onAddToCart(brand.id,cat.id,model.id,pid));const n=selRows.size;clearRows();alert(`✅ ${n} פריטים נוספו לסל`);}} style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:9,padding:'9px 14px',cursor:'pointer',color:'#fff',fontSize:12.5}}>+ סל</button>
+            {editor&&<button onClick={()=>setShowBulk(true)} style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:9,padding:'9px 14px',cursor:'pointer',color:'#fff',fontSize:12.5}}>⚙ פעולות</button>}
             <button onClick={clearRows} style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:9,padding:'9px 14px',cursor:'pointer',color:'#fff',fontSize:12.5}}>✕</button>
           </div>
         )}
@@ -222,7 +258,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
     <div className="tc-container" style={{maxWidth:1100}}>
 
       {/* Header card */}
-      <div className="card-md" style={{padding:'16px 18px',marginBottom:12}}>
+      <div className="card-md mv-hero" style={{'--bc':brand.color,padding:'20px 22px',marginBottom:14}}>
         <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:8}}>
           <span className="badge" style={{background:brand.color,color:'#fff'}}>{brand.name}</span>
           <span className="tc-meta">{cat.name}</span>
@@ -235,12 +271,12 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                 <button onClick={()=>setEditingName(false)} className="btn btn-sm btn-secondary">✕</button>
               </div>
             : <span onClick={()=>{if(editor){setNameInput(model.name);setEditingName(true);}}}
-                style={{fontSize:18,fontWeight:800,color:'var(--text)',cursor:editor?'pointer':'default',borderBottom:editor?'2px dashed var(--border2)':'none'}}
+                className="disp" style={{fontSize:28,color:'var(--text)',cursor:editor?'pointer':'default',borderBottom:editor?'2px dashed var(--border2)':'none'}}
                 title={editor?'לחץ לעריכת שם הדגם':''}>
-                ◈ {model.name}
+                <Ic n="mark" s={22} sw={1.8} style={{display:'inline-block',verticalAlign:'-4px',marginLeft:10,color:'var(--cyan)'}}/>{model.name}
               </span>
           }
-          <button onClick={()=>onToggleFav(model.id)} style={{background:'none',border:'none',fontSize:20,cursor:'pointer',marginRight:'auto'}}>{favorites.has(model.id)?'⭐':'☆'}</button>
+          <button onClick={()=>onToggleFav(model.id)} style={{background:'none',border:'none',fontSize:20,cursor:'pointer',marginRight:'auto'}}><Ic n="star" s={22} fill={favorites.has(model.id)?'#f5b301':'none'} style={{color:favorites.has(model.id)?'#f5b301':'var(--sub)'}}/></button>
           <span className="tc-meta">{partsBase.length.toLocaleString()} חלקים</span>
         </div>
         {model.hidden && (
@@ -261,20 +297,26 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         {/* Actions toolbar — grouped, glass panel matching the home screen's design language */}
         <div className="toolbar-panel" style={{marginTop:12}}>
           <div className="tool-group">
-            <button onClick={exportPDF} className="tool-btn tt" data-tt="הורד קובץ PDF עם רשימת החלקים">
-              <span className="ic">📄</span><span className="lbl">PDF</span>
-            </button>
+            {onOpenCompare&&<button onClick={onOpenCompare} className="tool-btn tt" data-tt="פתח את חלון השוואת הדגמים">
+              <span className="ic ic-compare"><Ic n="compare" s={17}/></span><span className="lbl">השוואה</span>{compareCount>0&&<span className="cnt">{compareCount}</span>}
+            </button>}
+            {onOpenCart&&<button onClick={onOpenCart} className="tool-btn tt" data-tt="פתח את סל החלקים">
+              <span className="ic ic-cart"><Ic n="cart" s={17}/></span><span className="lbl">סל חלקים</span>{cartCount>0&&<span className="cnt">{cartCount}</span>}
+            </button>}
             <button onClick={exportModelXLS} className="tool-btn tt" data-tt="הורד קובץ Excel עם רשימת החלקים">
-              <span className="ic">📊</span><span className="lbl">Excel</span>
+              <span className="ic ic-sheet"><Ic n="sheet" s={17}/></span><span className="lbl">ייצוא Excel</span>
+            </button>
+            <button onClick={exportPDF} className="tool-btn tt" data-tt="הורד קובץ PDF עם רשימת החלקים">
+              <span className="ic ic-file"><Ic n="file" s={17}/></span><span className="lbl">ייצוא PDF</span>
             </button>
             <button onClick={shareLink} className="tool-btn tt" data-tt="העתק קישור לשיתוף הדגם">
-              <span className="ic">↗</span><span className="lbl">שיתוף</span>
+              <span className="ic ic-share"><Ic n="share" s={17}/></span><span className="lbl">שיתוף</span>
             </button>
             <button onClick={()=>setQuickMode(true)} className="tool-btn tt" data-tt="עבור לתצוגה נוחה לנייד">
-              <span className="ic">📱</span><span className="lbl">תצוגת נייד</span>
+              <span className="ic ic-phone"><Ic n="phone" s={17}/></span><span className="lbl">תצוגת נייד</span>
             </button>
             <button onClick={()=>setShowReport(true)} className="tool-btn warn tt" data-tt="דווח על טעות או אי-התאמה בדגם זה">
-              <span className="ic">⚠️</span><span className="lbl">דווח שגיאה</span>
+              <span className="ic ic-warn"><Ic n="warn" s={17}/></span><span className="lbl">דווח שגיאה</span>
             </button>
           </div>
 
@@ -282,27 +324,30 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
             <div className="tool-group" style={{marginTop:8,paddingTop:8,borderTop:'1px solid var(--border)'}}>
               <span className="tool-group-label">ניהול</span>
               <button onClick={()=>setShowMove(true)} className="tool-btn tt" data-tt="העבר את הדגם למותג/קטגוריה אחרים">
-                <span className="ic">🔀</span><span className="lbl">העבר</span>
+                <span className="ic ic-shuffle"><Ic n="shuffle" s={17}/></span><span className="lbl">העבר</span>
               </button>
               <button onClick={()=>{if(confirm('לשכפל?'))onDuplicate();}} className="tool-btn tt" data-tt="צור עותק זהה של הדגם">
-                <span className="ic">⧉</span><span className="lbl">שכפל</span>
+                <span className="ic ic-dup"><Ic n="dup" s={17}/></span><span className="lbl">שכפל</span>
               </button>
               <button onClick={()=>setShowCopy(true)} className="tool-btn tt" data-tt="העתק חלקים מדגם אחר לתוך זה">
-                <span className="ic">📋</span><span className="lbl">העתק חלקים</span>
+                <span className="ic ic-clipboard"><Ic n="clipboard" s={17}/></span><span className="lbl">העתק חלקים</span>
               </button>
+              {onCopySelectedTo&&<button onClick={()=>{if(!selRows.size){alert('סמן קודם את החלקים שברצונך להעתיק (לחיצה על שורה או על כרטיס).');return;}setShowCopySel(true);}} className="tool-btn tt" data-tt="העתק רק את החלקים שסימנת לדגם אחר">
+                <span className="ic ic-share"><Ic n="export" s={17}/></span><span className="lbl">העתק נבחרים לדגם אחר</span>{selRows.size>0&&<span className="cnt">{selRows.size}</span>}
+              </button>}
               <button onClick={()=>onUpdate({hidden:!model.hidden})}
                 className={'tool-btn tt'+(model.hidden?' active':'')}
                 data-tt={model.hidden?'הדגם מוסתר מצופים — לחץ כדי להציג':'הצג את הדגם לצופים'}>
-                <span className="ic">{model.hidden?'🙈':'👁'}</span><span className="lbl">{model.hidden?'מוסתר מצופים':'הסתר מצופים'}</span>
+                <span className="ic ic-eye"><Ic n={model.hidden?'eyeoff':'eye'} s={17}/></span><span className="lbl">{model.hidden?'מוסתר מצופים':'הסתר מצופים'}</span>
               </button>
               {admin && <>
                 <button onClick={()=>setReviewMode(true)} className="tool-btn tt" data-tt="עבור על כל החלקים ואשר את המק&quot;טים">
-                  <span className="ic">✅</span><span className="lbl">בדיקת מק"טים</span>
+                  <span className="ic ic-checkc"><Ic n="checkc" s={17}/></span><span className="lbl">בדיקת מק"טים</span>
                 </button>
                 <button onClick={()=>setShowHiddenParts(v=>!v)}
                   className={'tool-btn tt'+(showHiddenParts?' active':'')}
                   data-tt={showHiddenParts?'הסתר חלקים מוסתרים':'הצג חלקים מוסתרים מלקוחות (תצוגת ניהול בלבד — לא משנה למי שהם מוסתרים)'}>
-                  <span className="ic">{showHiddenParts?'🙈':'👁'}</span><span className="lbl">{showHiddenParts?'מציג חלקים מוסתרים':'הצג חלקים מוסתרים'}</span>
+                  <span className="ic ic-eye"><Ic n={model.hidden?'eyeoff':'eye'} s={17}/></span><span className="lbl">{showHiddenParts?'מציג חלקים מוסתרים':'הצג חלקים מוסתרים'}</span>
                 </button>
                 {hiddenCount>0 && (
                   <span className="tc-meta" style={{padding:'0 4px'}}>
@@ -321,7 +366,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
       {/* Notes */}
       {(editor||model.notes) && (
         <div className="card-md" style={{padding:'14px 16px',marginBottom:12}}>
-          <div className="tc-sub-title" style={{marginBottom:8}}>📝 הערות</div>
+          <div className="tc-sub-title" style={{marginBottom:8}}><Ic n="note" s={16} style={{display:'inline-block',verticalAlign:'-3px',marginLeft:6}}/>הערות</div>
           {editor
             ? <textarea value={model.notes||''} onChange={e=>onUpdate({notes:e.target.value})} placeholder="הוסף הערות חשובות..."
                 style={{width:'100%',border:'1px solid var(--border)',borderRadius:9,padding:'10px',fontSize:13,resize:'vertical',minHeight:72,color:'var(--red)',background:'var(--ibg)',fontFamily:'inherit',lineHeight:1.6,boxSizing:'border-box'}}/>
@@ -329,11 +374,11 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         </div>
       )}
 
-      {/* Images / Drawings — enlarged, clearer preview */}
+      {/* Drawings — a rail of thumbnails, right above the parts list (same column) */}
       {(editor||images.length>0) && (
         <div className="card-md" style={{padding:'14px 16px',marginBottom:12}}>
           <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,flexWrap:'wrap'}}>
-            <span className="tc-sub-title">📐 שרטוטים</span>
+            <span className="tc-sub-title"><Ic n="ruler" s={16} style={{display:'inline-block',verticalAlign:'-3px',marginLeft:6}}/>שרטוטים</span>
             {editor && <>
               <label className="btn btn-sm btn-secondary" style={{cursor:'pointer'}}>📁 העלה
                 <input type="file" accept="image/*" multiple onChange={onImgUpload} style={{display:'none'}}/>
@@ -351,13 +396,13 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
             </div>
           )}
           {images.length>0
-            ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))',gap:10}}>
+            ? <div className="dg">
                 {images.map((img,idx) => (
-                  <div key={idx} style={{borderRadius:11,overflow:'hidden',border:'1px solid var(--border)',background:'var(--card2)'}}>
-                    <img src={img} alt={`שרטוט ${idx+1}`} onClick={()=>onOpenImg(images,idx)} style={{width:'100%',height:170,objectFit:'contain',cursor:'zoom-in',display:'block',background:'var(--card2)'}}/>
-                    <div style={{padding:'5px 10px',display:'flex',alignItems:'center',justifyContent:'space-between',background:'var(--card2)',borderTop:'1px solid var(--border)'}}>
-                      <span className="tc-meta">תמונה {idx+1} · לחץ להגדלה</span>
-                      {editor && <button onClick={()=>{if(confirm('למחוק?'))onDelImg(idx);}} style={{background:'none',border:'none',color:'var(--red)',cursor:'pointer',fontSize:13}}>🗑</button>}
+                  <div key={idx} className="dg-card" style={{'--i':idx}} onClick={()=>onOpenImg(images,idx)}>
+                    <img className="dg-img" src={img} alt={`שרטוט ${idx+1}`} loading="lazy"/>
+                    <div className="dg-bar">
+                      <span>שרטוט {idx+1} · לחץ להגדלה</span>
+                      {editor && <button className="dg-del" aria-label="מחק שרטוט" onClick={e=>{e.stopPropagation();if(confirm('למחוק?'))onDelImg(idx);}}><Ic n="trash" s={16}/></button>}
                     </div>
                   </div>
                 ))}
@@ -366,12 +411,12 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         </div>
       )}
 
-      {/* Parts table */}
+      {/* Parts */}
       <div className="card-md" style={{padding:'14px 16px'}}>
 
         {/* Disclaimer */}
         <div style={{background:'var(--orange-bg)',borderRadius:9,padding:'10px 14px',marginBottom:14,fontSize:12,color:'var(--orange)',lineHeight:1.6,display:'flex',alignItems:'flex-start',gap:8}}>
-          <span style={{flexShrink:0,fontSize:15}}>⚠️</span>
+          <span style={{flexShrink:0,display:'flex',marginTop:1}}><Ic n="warn" s={17}/></span>
           {admin
             ?<textarea value={partsDisclaimer||DEFAULT_DISCLAIMER} onChange={e=>onUpdateDisclaimer(e.target.value)}
                 style={{flex:1,background:'transparent',border:'none',outline:'none',fontSize:12,color:'var(--orange)',resize:'none',fontFamily:'inherit',lineHeight:1.6,cursor:'text'}} rows={2}/>
@@ -380,9 +425,9 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         </div>
 
         <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,flexWrap:'wrap'}}>
-          <span className="tc-section-title">🔩 רשימת חלקים</span>
+          <span className="tc-section-title"><Ic n="clipboard" s={18} style={{display:'inline-block',verticalAlign:'-3px',marginLeft:8,color:'var(--cyan)'}}/>רשימת חלקים</span>
           <div style={{position:'relative'}}>
-            <input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="🔍 חיפוש בתוך הדגם..."
+            <input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש בתוך הדגם..."
               style={{border:'1px solid var(--border)',borderRadius:18,padding:'7px 12px',fontSize:12.5,outline:'none',width:170,color:'var(--inp)',background:'var(--ibg)'}}/>
             {filter&&<button onClick={()=>setFilter('')} style={{position:'absolute',left:8,top:'50%',transform:'translateY(-50%)',background:'none',border:'none',cursor:'pointer',color:'var(--sub)',fontSize:13}}>✕</button>}
           </div>
@@ -392,6 +437,10 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
             <button onClick={onAddCol}               className="btn btn-sm btn-secondary">+ עמודה</button>
             <button onClick={()=>setShowPaste(v=>!v)} className="btn btn-sm btn-secondary">📋 הדבק</button>
           </>}
+          <Segmented compact value={partsView} onChange={changeView} options={[
+            {v:'cards',label:'כרטיסים',icon:'folder',tt:'תצוגת כרטיסים תלת־ממדית'},
+            {v:'list',label:'עמודות',icon:'clipboard',tt:'תצוגת טבלה לפי עמודות (נדרשת לעריכה)'}
+          ]}/>
           <span className="tc-meta" style={{marginRight:'auto'}}>
             {filtered.length===partsBase.length
               ? <>{filtered.length.toLocaleString()} חלקים</>
@@ -401,11 +450,15 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         </div>
 
         {selRows.size>0 && (
-          <div style={{position:'sticky',bottom:12,zIndex:100,background:'#25D366',borderRadius:12,padding:'11px 16px',display:'flex',alignItems:'center',gap:10,boxShadow:'0 4px 16px rgba(0,0,0,.25)',marginBottom:12,flexWrap:'wrap',animation:'fadeIn .2s'}}>
+          <div className="sel-bar" style={{position:'sticky',bottom:12,zIndex:100,background:'#25D366',borderRadius:999,padding:'9px 12px 9px 20px',display:'flex',alignItems:'center',gap:10,boxShadow:'0 14px 32px -10px rgba(0,0,0,.4)',marginBottom:12,flexWrap:'wrap',animation:'fadeIn .2s'}}>
             <span style={{color:'#fff',fontWeight:700,fontSize:13,flex:1}}>✓ {selRows.size} נבחרו</span>
             <button onClick={()=>setShowWaEditor(true)} style={{background:'#fff',border:'none',borderRadius:8,padding:'7px 16px',cursor:'pointer',fontWeight:700,color:'#25D366',fontSize:13}}>✏️ ערוך ושלח</button>
             <button onClick={()=>{selRows.forEach(pid=>onAddToCart(brand.id,cat.id,model.id,pid));clearRows();alert(`✅ ${selRows.size} פריטים נוספו לסל`);}}
               style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:8,padding:'7px 14px',cursor:'pointer',color:'#fff',fontSize:12}}>+ סל</button>
+            {editor&&onCopySelectedTo&&<button onClick={()=>setShowCopySel(true)}
+              style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:8,padding:'7px 14px',cursor:'pointer',color:'#fff',fontSize:12}}>העתק לדגם אחר</button>}
+            {editor&&<button onClick={()=>setShowBulk(true)}
+              style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:8,padding:'7px 14px',cursor:'pointer',color:'#fff',fontSize:12}}>⚙ פעולות</button>}
             <button onClick={clearRows} style={{background:'rgba(255,255,255,.25)',border:'none',borderRadius:8,padding:'7px 12px',cursor:'pointer',color:'#fff',fontSize:12}}>ביטול</button>
           </div>
         )}
@@ -423,6 +476,14 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
           </div>
         )}
 
+        {partsView==='cards' ? (
+          <>
+            {editor && <div className="tc-meta" style={{marginBottom:10}}>לעריכת חלקים, עמודות ושורות עברו לתצוגת רשימה.</div>}
+            <PartsWall parts={filtered} cols={visibleCols} brand={brand} selRows={selRows} toggleRow={toggleRow}
+              isPnCol={isPnCol} copiedId={copiedId} copyVal={copyVal} rowHi={rowHi} editor={editor}
+              onAddToCart={pid=>onAddToCart(brand.id,cat.id,model.id,pid)}/>
+          </>
+        ) : (
         <div style={{overflowX:'auto',border:'1px solid var(--border)',borderRadius:11}}>
           <table className="tc-table" style={{width:'100%',minWidth:300}}>
             <thead>
@@ -462,10 +523,10 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                 let ref = null;
                 if (hi && !firstHiSet) { firstHiSet=true; ref=firstHiRef; }
                 return (
-                  <tr key={p.id} ref={ref}
-                    style={{background:p.discontinued?'var(--red-bg)':isSel?'var(--sel)':p.pinned?'var(--hi)':hi?'var(--hi)':i%2?'var(--row2)':'var(--row1)',transition:'background .15s',cursor:'pointer'}}
+                  <tr key={p.id} ref={ref} className="part-row"
+                    style={{'--i':i,background:p.discontinued?'var(--red-bg)':isSel?'var(--sel)':p.pinned?'var(--hi)':hi?'var(--hi)':i%2?'var(--row2)':'var(--row1)',transition:'background .15s',cursor:'pointer'}}
                     onClick={()=>toggleRow(p.id)}
-                    onMouseEnter={e=>{if(!isSel&&!hi&&!p.pinned&&!p.discontinued)e.currentTarget.style.background='var(--card2)';}}
+                    onMouseEnter={e=>{if(!isSel&&!hi&&!p.pinned&&!p.discontinued)e.currentTarget.style.background='var(--row-hover)';}}
                     onMouseLeave={e=>{if(!isSel&&!hi)e.currentTarget.style.background=p.discontinued?'var(--red-bg)':p.pinned?'var(--hi)':i%2?'var(--row2)':'var(--row1)';}}>
 
                     <td style={{padding:'7px 6px',textAlign:'center'}} onClick={e=>e.stopPropagation()}>
@@ -482,13 +543,13 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                         <td key={col.id} style={{padding:'7px 10px',borderBottom:'1px solid var(--border)',background:cellHi(v)?'var(--hi)':undefined}}>
                           {/* ⛔ הופסק — badge בולט, החלק עדיין נראה */}
                           {col.id===visibleCols[0]?.id && p.discontinued && (
-                            <span style={{display:'inline-block',background:'var(--red)',color:'#fff',borderRadius:4,padding:'1px 6px',fontSize:10,fontWeight:'bold',marginLeft:6,verticalAlign:'middle'}}>⛔ הופסק</span>
+                            <span style={{display:'inline-block',background:'var(--red)',color:'#fff',borderRadius:999,padding:'2px 10px',fontSize:11,fontWeight:700,marginLeft:6,verticalAlign:'middle'}}>הופסק</span>
                           )}
                           {col.id===visibleCols[0]?.id && p.hidden && (
-                            <span className="badge-hidden" style={{marginLeft:6,verticalAlign:'middle'}}>🙈 מוסתר מלקוחות</span>
+                            <span className="badge-hidden" style={{marginLeft:6,verticalAlign:'middle'}}>מוסתר מלקוחות</span>
                           )}
                           {p.pinned && !p.discontinued && col.id===visibleCols[0]?.id && (
-                            <span style={{fontSize:9,color:'var(--orange)',marginLeft:4}}>📌</span>
+                            <span style={{color:'var(--orange)',marginLeft:6,display:'inline-flex',verticalAlign:'middle'}}><Ic n="pin" s={14}/></span>
                           )}
                           <div style={{display:'flex',alignItems:'center',gap:5}}>
                             {editor
@@ -524,19 +585,19 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                               style={{background:'none',border:'none',cursor:i===filtered.length-1?'default':'pointer',color:i===filtered.length-1?'var(--border2)':'var(--sub)',fontSize:10,padding:0,lineHeight:1}}>▼</button>
                           </div>
                         )}
-                        <button onClick={()=>onAddToCart(brand.id,cat.id,model.id,p.id)} className="icon-btn tt" data-tt="הוסף לסל">🛒</button>
+                        <button onClick={()=>onAddToCart(brand.id,cat.id,model.id,p.id)} className="icon-btn tt" data-tt="הוסף לסל"><Ic n="cart" s={16}/></button>
                         {editor && <>
                           <button onClick={()=>onUpdate({parts:model.parts.map(pp=>pp.id!==p.id?pp:{...pp,pinned:!pp.pinned})})}
-                            className={'icon-btn tt'+(p.pinned?' active':'')} data-tt={p.pinned?'הסר סימון "נפוץ"':'סמן כחלק נפוץ'}>{p.pinned?'📌':'☆'}</button>
+                            className={'icon-btn tt'+(p.pinned?' active':'')} data-tt={p.pinned?'הסר סימון "נפוץ"':'סמן כחלק נפוץ'}><Ic n="pin" s={16} fill={p.pinned?'currentColor':'none'}/></button>
                           <button onClick={()=>onUpdate({parts:model.parts.map(pp=>pp.id!==p.id?pp:{...pp,discontinued:!pp.discontinued})})}
-                            className="icon-btn tt" data-tt={p.discontinued?'החזר לפעיל':'סמן כהופסק לייצור'}>{p.discontinued?'✅':'⛔'}</button>
+                            className="icon-btn tt" data-tt={p.discontinued?'החזר לפעיל':'סמן כהופסק לייצור'}><Ic n={p.discontinued?'checkc':'close'} s={16}/></button>
                         </>}
                         {admin && (
                           <button onClick={()=>onUpdate({parts:model.parts.map(pp=>pp.id!==p.id?pp:{...pp,hidden:!pp.hidden})})}
                             className={'icon-btn tt'+(p.hidden?' active':'')}
-                            data-tt={p.hidden?'החלק מוסתר מלקוחות — לחץ כדי להציג':'הסתר חלק זה מלקוחות'}>{p.hidden?'🙈':'👁'}</button>
+                            data-tt={p.hidden?'החלק מוסתר מלקוחות — לחץ כדי להציג':'הסתר חלק זה מלקוחות'}><Ic n={p.hidden?'eyeoff':'eye'} s={16}/></button>
                         )}
-                        {(admin||editor) && <button onClick={()=>onDelPart(p.id)} className="icon-btn tt danger" data-tt="מחק חלק">🗑</button>}
+                        {(admin||editor) && <button onClick={()=>onDelPart(p.id)} className="icon-btn tt danger" data-tt="מחק חלק"><Ic n="trash" s={16}/></button>}
                       </div>
                     </td>
                   </tr>
@@ -550,6 +611,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {reviewMode && admin && (() => {
@@ -577,7 +639,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
         };
         const visibleParts = pendingOnly ? parts.filter(p=>!approved[brand.id+'__'+model.id+'__'+p.id]) : parts;
         return(
-          <Modal onClose={()=>setReviewMode(false)} wide title={'✅ בדיקת מק"טים — '+model.name}>
+          <Modal onClose={()=>setReviewMode(false)} wide title={'בדיקת מק"טים — '+model.name}>
             {/* Progress */}
             <div style={{marginBottom:14}}>
               <div style={{display:'flex',justifyContent:'space-between',marginBottom:5}}>
@@ -660,7 +722,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
                     );
                   })}
                   {!visibleParts.length&&(
-                    <tr><td colSpan={reviewCols.length+2} style={{padding:24,textAlign:'center',color:'var(--sub)'}}>🎉 הכל טופל</td></tr>
+                    <tr><td colSpan={reviewCols.length+2} style={{padding:24,textAlign:'center',color:'var(--sub)'}}>הכל טופל</td></tr>
                   )}
                 </tbody>
               </table>
@@ -671,14 +733,14 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
       })()}
 
       {showReport && (
-        <Modal onClose={()=>setShowReport(false)} title="⚠️ דיווח על שגיאה בנתונים">
+        <Modal onClose={()=>setShowReport(false)} title="דיווח על שגיאה בנתונים">
           <div style={{fontSize:13,color:'var(--sub)',marginBottom:12}}>מצאת שגיאה? תאר בקצרה מה לא נכון:</div>
           <textarea value={reportText} onChange={e=>setReportText(e.target.value)} rows={4}
             placeholder={'לדוגמא: מק"ט יצרן לא נכון עבור מנוע מאוורר...'}
             style={{width:'100%',border:'1px solid var(--border)',borderRadius:8,padding:'10px',fontSize:13,resize:'vertical',color:'var(--inp)',background:'var(--ibg)',boxSizing:'border-box'}}/>
           <div style={{display:'flex',gap:8,marginTop:12}}>
             <button onClick={async()=>{if(!reportText.trim()){alert('כתוב תיאור');return;}await onReport(reportText);setReportText('');setShowReport(false);}}
-              style={{flex:1,...BPr('#e65100')}}>📨 שלח דיווח</button>
+              style={{flex:1,...BPr('#e65100')}}><Ic n="send" s={16}/> שלח דיווח</button>
             <button onClick={()=>setShowReport(false)} style={{flex:1,...BST}}>ביטול</button>
           </div>
         </Modal>
@@ -686,6 +748,20 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
 
       {showMove     && <MoveModal      data={data} currentBid={brand.id} currentCid={cat.id} onMove={onMove} onClose={()=>setShowMove(false)}/>}
       {showCopy     && <CopyPartsModal data={data} currentMid={model.id} onCopy={onCopyPartsFrom} onClose={()=>setShowCopy(false)}/>}
+      {showCopySel  && <CopySelectedModal data={data} count={selRows.size} currentMid={model.id} onCopy={(tb,tc,tm,skip)=>{onCopySelectedTo(tb,tc,tm,model.parts.filter(p=>selRows.has(p.id)),model.columns,skip);if(moveMode){onUpdate({parts:model.parts.filter(p=>!selRows.has(p.id))});window.__activity&&window.__activity('edit','הועברו '+selRows.size+' חלקים מהדגם '+model.name+' ('+brand.name+')');}setMoveMode(false);clearRows();}} onClose={()=>{setShowCopySel(false);setMoveMode(false);}}/>}
+      {showBulk && editor && <Modal onClose={()=>setShowBulk(false)} title={'פעולות על '+selRows.size+' חלקים נבחרים'}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10}}>
+          <button className="btn btn-secondary" onClick={()=>bulkSet({hidden:true},'הוסתרו מצופים')}>🙈 הסתר מצופים</button>
+          <button className="btn btn-secondary" onClick={()=>bulkSet({hidden:false},'הוצגו לצופים')}>👁 הצג לצופים</button>
+          <button className="btn btn-secondary" onClick={()=>bulkSet({discontinued:true},'סומנו כ״הופסק״')}>🚫 סמן "הופסק"</button>
+          <button className="btn btn-secondary" onClick={()=>bulkSet({discontinued:false},'סומנו כפעילים')}>✅ סמן כפעיל</button>
+          <button className="btn btn-secondary" onClick={bulkDuplicate}>⧉ שכפל שורות</button>
+          <button className="btn btn-secondary" onClick={()=>{setShowBulk(false);setShowCopySel(true);}}>📋 העתק לדגם אחר</button>
+          <button className="btn btn-secondary" onClick={bulkMoveStart}>➜ העבר לדגם אחר</button>
+          <button className="btn btn-secondary" style={{color:'var(--red)'}} onClick={bulkDelete}>🗑 מחק מהדגם</button>
+        </div>
+        <div className="tc-meta" style={{marginTop:12,lineHeight:1.6}}>כל פעולה אפשר לבטל: תפריט ⋮ ← ביטול פעולה אחרונה (או Ctrl+Z).</div>
+      </Modal>}
       {showWaEditor && <WaEditorModal  brand={brand} cat={cat} model={model} selRows={selRows} defaultCols={waDefaults} onClose={()=>setShowWaEditor(false)}/>}
     </div>
   );

@@ -36,7 +36,7 @@ function WaEditorModal({brand,cat,model,selRows,defaultCols,onClose}){
     w.document.close();
   };
   return(
-    <Modal onClose={onClose} wide title="📱 עריכת הודעת ווצאפ">
+    <Modal onClose={onClose} wide title="📱 עריכת הודעת וואטסאפ">
       <div style={{marginBottom:14}}>
         <div style={{fontWeight:'bold',fontSize:13,marginBottom:8,color:'var(--text)'}}>בחר עמודות לשליחה:</div>
         <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
@@ -63,7 +63,7 @@ function WaEditorModal({brand,cat,model,selRows,defaultCols,onClose}){
       <div style={{background:'var(--row2)',borderRadius:8,padding:'8px 12px',marginBottom:14,fontSize:12,color:'var(--sub)'}}>{sp.length} שורות · {activeCols.length} עמודות נבחרו</div>
       <div style={{display:'flex',gap:8}}>
         <button onClick={exportSelectedPDF} disabled={!colSel.size} style={{flex:1,...BPr(colSel.size?'var(--text2)':'#9aa5b1')}}>🖨️ PDF נבחרים</button>
-        <button onClick={()=>window.open('https://wa.me/?text='+encodeURIComponent(buildMsg()),'_blank')} disabled={!colSel.size} style={{flex:1,...BPr(colSel.size?'#25D366':'#9aa5b1')}}>📱 ווצאפ</button>
+        <button onClick={()=>window.open('https://wa.me/?text='+encodeURIComponent(buildMsg()),'_blank')} disabled={!colSel.size} style={{flex:1,...BPr(colSel.size?'#25D366':'#9aa5b1')}}>📱 וואטסאפ</button>
         <button onClick={onClose} style={{...BST,padding:'10px 14px'}}>✕</button>
       </div>
     </Modal>
@@ -118,6 +118,47 @@ function CopyPartsModal({data,currentMid,onCopy,onClose}){
   );
 }
 
+// ══════════ COPY SELECTED PARTS TO ANOTHER MODEL ══════════
+function CopySelectedModal({data,count,currentMid,onCopy,onClose}){
+  const[picked,setPicked]=useState(null);
+  const[skipDup,setSkipDup]=useState(true);
+  const[q,setQ]=useState('');
+  const opts=[];
+  data.brands.forEach(b=>b.categories.forEach(c=>{
+    c.models.forEach(m=>{if(m.id!==currentMid)opts.push({b,c,m,sc:null});});
+    (c.subCategories||[]).forEach(sc=>(sc.models||[]).forEach(m=>{if(m.id!==currentMid)opts.push({b,c,m,sc});}));
+  }));
+  const shown=opts.filter(o=>!q.trim()||(o.m.name+' '+o.b.name+' '+o.c.name+' '+(o.sc?o.sc.name:'')).toLowerCase().includes(q.trim().toLowerCase()));
+  return(
+    <Modal onClose={onClose} title="העתק חלקים נבחרים לדגם אחר" wide>
+      <div style={{background:'var(--primary-light)',color:'var(--primary)',borderRadius:12,padding:'10px 14px',marginBottom:12,fontSize:13.5,fontWeight:600}}>
+        {count} חלקים שסימנת יועתקו לדגם שתבחר. החלקים בדגם הנוכחי לא ישתנו.
+      </div>
+      <input value={q} onChange={e=>setQ(e.target.value)} placeholder="חפש דגם..." style={{...INS,marginBottom:10}}/>
+      <div style={{maxHeight:'42vh',overflowY:'auto',marginBottom:12}}>
+        {!shown.length&&<div style={{textAlign:'center',color:'var(--sub)',padding:24}}>לא נמצאו דגמים</div>}
+        {shown.map(({b,c,m,sc})=>(
+          <div key={m.id} onClick={()=>setPicked({b,c,m})} style={{padding:'10px 14px',borderRadius:12,border:`2px solid ${picked?.m.id===m.id?b.color:'var(--border)'}`,marginBottom:6,cursor:'pointer',background:picked?.m.id===m.id?b.light:'var(--ibg)',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+            <span style={{background:b.color,color:'#fff',padding:'2px 8px',borderRadius:6,fontSize:11,fontWeight:'bold'}}>{b.name}</span>
+            <span style={{fontWeight:'bold',color:'var(--text)',flex:1}}>{m.name}</span>
+            <span style={{color:'var(--sub)',fontSize:11}}>{c.name}{sc?' › '+sc.name:''}</span>
+            <span style={{color:b.color,fontSize:11,fontWeight:'bold'}}>{m.parts.length} חלקים</span>
+          </div>
+        ))}
+      </div>
+      <label style={{display:'flex',alignItems:'center',gap:8,fontSize:13,color:'var(--text2)',marginBottom:12,cursor:'pointer'}}>
+        <input type="checkbox" checked={skipDup} onChange={e=>setSkipDup(e.target.checked)} style={{width:16,height:16}}/>
+        דלג על חלקים שכבר קיימים בדגם היעד (לפי מק"ט תדיראן, או לפי השם אם אין מק"ט)
+      </label>
+      {picked&&<div style={{background:'var(--green-bg)',borderRadius:12,padding:'10px 14px',marginBottom:12,fontSize:13,color:'var(--green)'}}>✓ היעד: <strong>{picked.m.name}</strong> ({picked.b.name})</div>}
+      <div style={{display:'flex',gap:8}}>
+        <button onClick={()=>{if(!picked){alert('בחר דגם יעד');return;}onCopy(picked.b.id,picked.c.id,picked.m.id,skipDup);onClose();}} style={{flex:1,...BPr('var(--green)')}}>העתק</button>
+        <button onClick={onClose} style={{flex:1,...BST}}>ביטול</button>
+      </div>
+    </Modal>
+  );
+}
+
 // ══════════ BULK MOVE ══════════
 function BulkMoveModal({data,onMove,onClose}){
   const[sel,setSel]=useState(new Set());const[toBid,setToBid]=useState('');const[toCid,setToCid]=useState('');const[q,setQ]=useState('');
@@ -164,7 +205,7 @@ function BulkDeleteModal({data,onDelete,onClose}){
   const toggle=k=>setSel(p=>{const n=new Set(p);n.has(k)?n.delete(k):n.add(k);return n;});
   return(
     <Modal onClose={onClose} wide title="🗑 מחיקה מרובה">
-      <div style={{background:'var(--orange-bg)',borderRadius:8,padding:'10px 14px',marginBottom:12,fontSize:12,color:'var(--orange)',fontWeight:'bold'}}>🗑️ הדגמים יועברו לסל המיחזור (בסרגל הצד) וניתן יהיה לשחזר אותם משם.</div>
+      <div style={{background:'var(--red-bg)',borderRadius:8,padding:'10px 14px',marginBottom:12,fontSize:12,color:'var(--red)',fontWeight:'bold'}}>⚠ המחיקה לצמיתות — לא ניתנת לביטול!</div>
       <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap'}}>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="🔍 חפש..." style={{flex:1,minWidth:100,...INS,padding:'7px 12px'}}/>
         <button onClick={()=>setSel(new Set(filtered.map(x=>key(x.bid,x.cid,x.mid))))} style={sB('var(--sub)')}>בחר הכל</button>
@@ -182,7 +223,7 @@ function BulkDeleteModal({data,onDelete,onClose}){
           </div>
         );})}
       </div>
-      {sel.size>0&&<div style={{background:'var(--red-bg)',borderRadius:8,padding:'8px 14px',marginBottom:10,fontSize:13,color:'var(--red)',fontWeight:'bold'}}>🗑 {sel.size} דגמים יועברו לסל המיחזור</div>}
+      {sel.size>0&&<div style={{background:'var(--red-bg)',borderRadius:8,padding:'8px 14px',marginBottom:10,fontSize:13,color:'var(--red)',fontWeight:'bold'}}>🗑 {sel.size} דגמים יימחקו לצמיתות</div>}
       <div style={{display:'flex',gap:8}}>
         <button onClick={()=>{if(!sel.size){alert('לא נבחרו דגמים');return;}const sels=[...sel].map(k=>{const[bid,cid,mid]=k.split('§');return{bid,cid,mid};});onDelete(sels);onClose();}} style={{flex:1,...BPr(sel.size?'var(--red)':'#9aa5b1')}}>🗑 מחק{sel.size>0?` (${sel.size})`:''}</button>
         <button onClick={onClose} style={{flex:1,...BST}}>ביטול</button>
@@ -285,7 +326,7 @@ function BrandMgr({data,onClose,onSave}){
           </div>
         ))}
       </div>
-      <button onClick={add} style={{width:'100%',padding:10,background:'var(--primary)',color:'#fff',border:'none',borderRadius:10,cursor:'pointer',fontWeight:700,marginBottom:12}}>+ הוסף מותג</button>
+      <button onClick={add} style={{width:'100%',padding:10,background:'var(--primary)',color:'var(--on-primary)',border:'none',borderRadius:10,cursor:'pointer',fontWeight:700,marginBottom:12}}>+ הוסף מותג</button>
       <div style={{display:'flex',gap:8}}><button onClick={()=>onSave(brands)} style={{flex:1,...BPr('var(--primary)')}}>✓ שמור</button><button onClick={onClose} style={{flex:1,...BST}}>ביטול</button></div>
     </Modal>
   );
@@ -409,7 +450,7 @@ function DashboardModal({data,onClose}){
       {!loading&&!views.length&&<div style={{textAlign:'center',padding:16,color:'var(--sub)',fontSize:13,background:'var(--row2)',borderRadius:8}}>עדיין אין נתוני צפיות. הנתונים ייאספו עם השימוש.</div>}
       {views.slice(0,10).map((v,i)=>(
         <div key={v.id} style={{display:'flex',alignItems:'center',gap:10,marginBottom:8}}>
-          <span style={{width:22,height:22,borderRadius:'50%',background:'var(--primary)',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:'bold',flexShrink:0}}>{i+1}</span>
+          <span style={{width:22,height:22,borderRadius:'50%',background:'var(--primary)',color:'var(--on-primary)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:'bold',flexShrink:0}}>{i+1}</span>
           <div style={{flex:1}}>
             <div style={{fontSize:13,fontWeight:'bold',color:'var(--text)',marginBottom:3}}>{v.modelName}</div>
             <div style={{height:8,background:'var(--border)',borderRadius:4,overflow:'hidden'}}>
@@ -425,7 +466,7 @@ function DashboardModal({data,onClose}){
 }
 
 // ══════════ CHANGE PWD / SETTINGS ══════════
-function ChangePwd({data,onSave,onClose}){
+function SiteSettingsModal({data,onSave,onClose}){
   const[wt,   setWt]   = useState(data.welcomeTitle||'');
   const[ws,   setWs]   = useState(data.welcomeSub||'');
   const[wd,   setWd]   = useState(data.waDefaults||['nameHe','tadPn']);
@@ -438,13 +479,13 @@ function ChangePwd({data,onSave,onClose}){
   };
   const allCols=data.brands[0]?.categories[0]?.models[0]?.columns||DCOLS();
   return(
-    <Modal onClose={onClose} wide title="🔑 הגדרות מנהל">
+    <Modal onClose={onClose} wide title="⚙️ הגדרות האתר">
       <div style={{background:'var(--primary-light)',borderRadius:8,padding:'10px 14px',marginBottom:16,fontSize:12,color:'var(--primary)'}}>
-        💡 לניהול סיסמאות ומשתמשים לחץ על כפתור 👥 בסרגל העליון
+        💡 כאן: ברכות, מסך כניסה, הצהרת אחריות, טיפים וברירות מחדל לוואטסאפ. לניהול משתמשים וסיסמאות: ⋮ ← מרכז ניהול ← ניהול משתמשים
       </div>
 
       {/* WA defaults */}
-      <div style={{fontWeight:'bold',fontSize:14,color:'var(--sub)',marginBottom:10,paddingTop:12,paddingBottom:8,borderBottom:'1px solid var(--border)',borderTop:'1px solid var(--border)',marginTop:4}}>📱 ברירת מחדל לווצאפ</div>
+      <div style={{fontWeight:'bold',fontSize:14,color:'var(--sub)',marginBottom:10,paddingTop:12,paddingBottom:8,borderBottom:'1px solid var(--border)',borderTop:'1px solid var(--border)',marginTop:4}}>📱 ברירת מחדל לוואטסאפ</div>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:14}}>
         {allCols.map(c=>{const on=wd.includes(c.id);return(
           <div key={c.id} onClick={()=>setWd(p=>on?p.filter(x=>x!==c.id):[...p,c.id])}
@@ -529,7 +570,7 @@ function UsersManagerModal({data,onSave,onClose}){
           </div>
         ))}
       </div>
-      <button onClick={add} style={{width:'100%',padding:10,background:'var(--primary)',color:'#fff',border:'none',borderRadius:10,cursor:'pointer',fontWeight:700,marginBottom:12}}>+ הוסף משתמש</button>
+      <button onClick={add} style={{width:'100%',padding:10,background:'var(--primary)',color:'var(--on-primary)',border:'none',borderRadius:10,cursor:'pointer',fontWeight:700,marginBottom:12}}>+ הוסף משתמש</button>
       <div style={{display:'flex',gap:8}}>
         <button onClick={()=>onSave(users)} style={{flex:1,...BPr('var(--primary)')}}>✓ שמור שינויים</button>
         <button onClick={onClose} style={{flex:1,...BST}}>ביטול</button>
