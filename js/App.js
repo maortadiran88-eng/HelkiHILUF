@@ -292,23 +292,8 @@ function App() {
 
   const results = useMemo(() => {
     if (!data||!loginRole) return [];
-    const q = query.trim().toLowerCase(); if (!q) return [];
-    const canSeeHidden = editing;
-    const res=[]; const seen=new Set();
-    data.brands.forEach(b => {
-      if (!canSeeHidden && b.hidden) return;
-      b.categories.forEach(c => {
-        const allModels=[...c.models,...(c.subCategories||[]).flatMap(sc=>sc.models)];
-        allModels.forEach(m => {
-          if (!canSeeHidden && m.hidden) return;
-          const ms  = m.synonyms?.find(s => fuzzyMatch(q,s));
-          const mh  = fuzzyMatch(q,m.name) || !!ms;
-          const ph  = m.parts.filter(p => partMatches(q,p,m.columns));
-          if ((mh||ph.length) && !seen.has(m.id)) { seen.add(m.id); res.push({b,c,m,ph,ms:ms||null}); }
-        });
-      });
-    });
-    return res;
+    if (!query.trim()) return [];
+    return smartSearchCatalog(data, query, editing);
   }, [query, data, loginRole, editing]);
 
   const nav = (bid,cid,mid,hq='') => {

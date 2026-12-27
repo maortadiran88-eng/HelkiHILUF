@@ -155,8 +155,9 @@ function Hl({text,q}){
 function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,data,canSeeHidden}){
   const inRef = useRef(null);
   const [act,setAct] = useState(0);
-  useEffect(()=>{ if(open){ setAct(0); setTimeout(()=>inRef.current&&inRef.current.focus(),30); } },[open]);
-  useEffect(()=>{ setAct(0); },[query]);
+  const [brandFilter,setBrandFilter] = useState(null);
+  useEffect(()=>{ if(open){ setAct(0); setBrandFilter(null); setTimeout(()=>inRef.current&&inRef.current.focus(),30); } else setBrandFilter(null); },[open]);
+  useEffect(()=>{ setAct(0); setBrandFilter(null); },[query]);
   const recents = useMemo(()=>{
     if(!open||query.trim()) return [];
     const out=[];
@@ -168,17 +169,10 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
     return out;
   },[open,query,recent,data,canSeeHidden]);
   const ranked = useMemo(()=>{
-    const q=query.trim().toLowerCase(); if(!q) return [];
-    const score = r => {
-      const n=(r.m.name||'').toLowerCase();
-      if(n===q) return 0;
-      const pnHit=(r.ph||[]).some(p=>['tadPn','mfgPn'].some(k=>String((p.values||{})[k]||'').trim().toLowerCase()===q));
-      if(pnHit) return 1;
-      if(n.startsWith(q)) return 2;
-      if(n.includes(q)) return 3;
-      return 4;
-    };
-    return results.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>a.s-b.s||a.i-b.i).map(x=>x.r);
+    // הדירוג מגיע מ-smartSearchCatalog (מק"ט מדויק, התאמה מלאה, כרטיס ראשי/מדחס לפני פילטר)
+    return results.map((r,i)=>({r,i})).sort((a,b)=>
+      ((b.r.exact===false?0:1)-(a.r.exact===false?0:1)) ||
+      ((b.r.score||0)-(a.r.score||0)) || a.i-b.i).map(x=>x.r);
   },[results,query]);
   // חיפוש של צופה בלי אף תוצאה: נספר כדי שהמנהלים יידעו מה חסר בקטלוג
   useEffect(()=>{
@@ -186,7 +180,7 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
     const t=setTimeout(()=>{ try{ fbTrackMiss(q); }catch(e){} },1500); return ()=>clearTimeout(t);
   },[query,open,results.length]);
   if(!open) return null;
-  const list = query.trim() ? ranked.slice(0,40) : recents;
+  const list = query.trim() ? filterResultsByBrand(ranked,brandFilter).slice(0,40) : recents;
   const RQ_KEY='ac_recent_q';
   const readRQ = () => { try{ const a=JSON.parse(localStorage.getItem(RQ_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,5):[]; }catch(e){ return []; } };
   const pick = r => {
@@ -212,6 +206,7 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
         </div>
         <div className="cp-body">
           {recentQs.length>0&&<div className="cp-chips" aria-label="חיפושים אחרונים">{recentQs.map(q=><button key={q} className="cp-chip" onClick={()=>setQuery(q)}>{q}</button>)}</div>}
+          {query.trim()&&ranked.length>0&&<BrandFilterChips results={ranked} value={brandFilter} onChange={k=>{setBrandFilter(k);setAct(0);}}/>}
           {!query.trim()&&<div className="cp-label">{recents.length?'נצפו לאחרונה':'התחילו להקליד כדי לחפש בכל הקטלוג'}</div>}
           {query.trim()&&!list.length&&(
             <div className="cp-empty">
@@ -220,6 +215,7 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
               <span>נסו לחפש לפי שם דגם, מק"ט יצרן, מק"ט תדיראן או שם חלק</span>
             </div>
           )}
+          {query.trim()&&list.length>0&&list[0].exact===false&&<div className="cp-label">לא נמצאה התאמה מלאה — תוצאות קרובות</div>}
           {list.map((r,i)=>(
             <div key={r.m.id} className={'cp-row'+(i===act?' on':'')} style={{'--bc':r.b.color,'--i':Math.min(i,10)}}
               onMouseEnter={()=>setAct(i)} onClick={()=>pick(r)}>
